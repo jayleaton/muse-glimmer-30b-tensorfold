@@ -1,0 +1,148 @@
+{
+  "release_branch": "fork/muse-glimmer/release-v1",
+  "engine_commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "engine_tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+  "hardware": "gb10x1",
+  "gpu_sku": "NVIDIA GB10",
+  "sm": "sm_121",
+  "arch": "aarch64",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_rev": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "profile": "default",
+  "date": "2026-12-23",
+  "kind": "release_v1_spark_summary",
+  "overall_passed": true,
+  "receipts": [
+    "build.json",
+    "contracts.json",
+    "exactness.json",
+    "nvme_restore.json",
+    "gate-default.json",
+    "soak.json",
+    "prefill.json",
+    "decode.json",
+    "quality_suite.json"
+  ],
+  "highlights": {
+    "tensorfold_native_sha256": "5dbf12652f4fc62f54dbe446b1b50e514a0209b29f9890f283c4f8fe38d796ad",
+    "tf_cuda_test_sha256": "82319795a5606960a01062d9c7e89af8f1a4d4a241271683e3e3d59206e56756",
+    "libtfgrammar_sha256": "ff7b3174e53261b19de764584902eb6f31d8896bb3de04f4b13d1ae70d63106b",
+    "cuda_contracts": {
+      "muse_glimmer_kv8": "8/8 PASS, 8/8 controls red",
+      "muse_glimmer": "40/40 PASS, 33/33 controls red",
+      "muse_glimmer_w4a4": "1/1 PASS, 1/1 control red",
+      "tree_round": "6/6 PASS (+ 5/5 standalone)",
+      "tf_mg_draft": "2/2 PASS, 3/3 controls red",
+      "kernel_contract_limits_sm121": "2814/2814 PASS, 2/2 controls red, 0 stale in muse_glimmer*/tree_round"
+    },
+    "exactness": {
+      "drafted_vs_plain": "4/4 exact",
+      "x16_vs_solo": "16/16 exact (code & prose)",
+      "two_boot_hash_parity": true,
+      "vision": "PASS (repeatable)",
+      "structured_output": "PASS"
+    },
+    "nvme_restore": {
+      "chat_32k_multiturn": {
+        "passed": true,
+        "cached_of_prompt": "32990/33020",
+        "speedup": 2.6,
+        "server_sha": "ede9e846c0a6"
+      },
+      "raw_32k_repeat": {
+        "passed": true,
+        "cached_of_prompt": "32822/32823",
+        "speedup": 4.96,
+        "server_sha": "53a7d6e92918"
+      },
+      "raw_106k_repeat": {
+        "passed": true,
+        "cached_of_prompt": "105989/105990",
+        "speedup": 9.42,
+        "server_sha": "8875bbd8c614"
+      }
+    },
+    "recipe_gate": {
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 2320.56,
+      "mmlu": "182/200 (0.910)",
+      "grounded": "17/17 right, 0/13 fabricated, 0/17 abstained",
+      "tools": "8/8 chains",
+      "long_context": "262144 & 460800 PASS"
+    },
+    "recipe_soak": {
+      "verdict": "STABLE",
+      "summary": "STABLE: 7 probes, 489 requests; probe hashes constant; failed requests 0",
+      "minutes": 30.0,
+      "requests": 489,
+      "errors": 0,
+      "check_fails": 0,
+      "memory_min_gib": 21.43,
+      "temp_max_c": 86.0
+    },
+    "prefill_tok_s": {
+      "4K": {
+        "prompt_tokens": 4125,
+        "ttft_s": 1.55,
+        "pp_tok_s": 2661.3
+      },
+      "32K": {
+        "prompt_tokens": 32823,
+        "ttft_s": 13.309,
+        "pp_tok_s": 2466.2
+      },
+      "106K": {
+        "prompt_tokens": 105990,
+        "ttft_s": 50.431,
+        "pp_tok_s": 2101.7
+      },
+      "450K": {
+        "prompt_tokens": 449777,
+        "ttft_s": 329.959,
+        "pp_tok_s": 1363.1
+      }
+    },
+    "decode_tok_s": {
+      "code.x1": {
+        "client": 72.23,
+        "server": 72.2
+      },
+      "chat.x1": {
+        "client": 43.47,
+        "server": 42.9
+      },
+      "code.x16_sampled_agg": 464.32,
+      "chat.x16_sampled_agg": 427.22,
+      "code.x16_greedy_agg": 757.78,
+      "chat.x16_greedy_agg": 508.19
+    },
+    "quality_suite": {
+      "overall": {
+        "items": 228,
+        "passed": 211,
+        "unscored": 0
+      },
+      "categories": {
+        "gsm8k": {
+          "items": 100,
+          "passed": 96
+        },
+        "mmlu": {
+          "items": 100,
+          "passed": 88
+        },
+        "instructions": {
+          "items": 20,
+          "passed": 19
+        },
+        "long_context": {
+          "items": 8,
+          "passed": 8
+        }
+      }
+    }
+  }
+}

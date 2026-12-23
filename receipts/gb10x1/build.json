@@ -1,0 +1,45 @@
+{
+  "release_branch": "fork/muse-glimmer/release-v1",
+  "engine_commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "engine_tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+  "hardware": "gb10x1",
+  "gpu_sku": "NVIDIA GB10",
+  "sm": "sm_121",
+  "arch": "aarch64",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_rev": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "profile": "default",
+  "date": "2026-12-23",
+  "kind": "build",
+  "passed": true,
+  "toolchain": {
+    "zig": "0.17.0",
+    "nvcc": "13.0.88 (cuda_13.0.r13.0/compiler.36424714_0)",
+    "driver": "580.178.04",
+    "kernel": "7.0.0-1019-nvidia",
+    "xgrammar_commit": "97787376faee5ed8466cfad57c99855e4ce2f6aa"
+  },
+  "build_commands": [
+    "zig build native install-cuda-contract-runner kernel-contract-fatbins -Dsm=121 -Dnvcc=/usr/local/cuda-13.0/bin/nvcc -Doptimize=ReleaseFast",
+    "zig build grammar -Dxgrammar=<xgrammar-v0.2.8>"
+  ],
+  "build_seconds": {
+    "native_and_contracts": 2133,
+    "grammar": 45
+  },
+  "artifacts": {
+    "tensorfold-native": {
+      "sha256": "5dbf12652f4fc62f54dbe446b1b50e514a0209b29f9890f283c4f8fe38d796ad",
+      "bytes": 272597808
+    },
+    "tf-cuda-test": {
+      "sha256": "82319795a5606960a01062d9c7e89af8f1a4d4a241271683e3e3d59206e56756",
+      "bytes": 354863720
+    },
+    "libtfgrammar.so": {
+      "sha256": "ff7b3174e53261b19de764584902eb6f31d8896bb3de04f4b13d1ae70d63106b",
+      "bytes": 3092456
+    }
+  }
+}

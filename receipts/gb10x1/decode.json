@@ -1,0 +1,159 @@
+{
+  "release_branch": "fork/muse-glimmer/release-v1",
+  "engine_commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "engine_tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+  "hardware": "gb10x1",
+  "gpu_sku": "NVIDIA GB10",
+  "sm": "sm_121",
+  "arch": "aarch64",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_rev": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "profile": "default",
+  "date": "2026-12-23",
+  "kind": "decode_bench",
+  "serve_flags": "--context 460800 --parallel 16 --prompt-cache-gib 0 --no-update-check --vision --drafter meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "measurement_note": "Client t_first triggers on any streamed token (content, reasoning_content, or text) and is cross-checked against server-logged ttft/decode/tok/s.",
+  "cells": {
+    "decode.code.x1": {
+      "decode_tps_median": 72.23,
+      "decode_tps_reps": [
+        72.25,
+        72.21,
+        72.17,
+        72.32
+      ],
+      "ttft_ms_median": 97.6,
+      "server_decode_tps_median": 72.2,
+      "server_decode_tps_reps": [
+        72.2,
+        72.2,
+        72.2,
+        72.3
+      ],
+      "server_ttft_ms_median": 96.0,
+      "server_decode_s_median": 3.531,
+      "tokens": 256,
+      "sha12": "0ea8f5f8f6b5",
+      "server_sha": "6b921cf80960",
+      "all_equal": true,
+      "draft": {
+        "rounds": 176,
+        "accepted": 844,
+        "drafted": 2528,
+        "accept_rate": 0.3339,
+        "tokens_per_round": 5.8
+      }
+    },
+    "decode.code.x16": {
+      "aggregate_tps_mean": 464.32,
+      "aggregate_tps_reps": [
+        461.91,
+        466.73
+      ],
+      "per_stream_tps_median": 42.09,
+      "server_per_stream_tps_median": 42.5,
+      "server_ttft_ms_median": 400.0,
+      "streams": 16,
+      "tokens_per_stream": 256,
+      "temperature": 0.7,
+      "draft": {
+        "rounds": 1985,
+        "accepted": 6175,
+        "drafted": 13429,
+        "accept_rate": 0.4598,
+        "tokens_per_round": 4.11
+      }
+    },
+    "decode.code.x16_greedy": {
+      "aggregate_tps_mean": 757.78,
+      "aggregate_tps_reps": [
+        775.91,
+        739.64
+      ],
+      "per_stream_tps_median": 50.05,
+      "server_per_stream_tps_median": 48.8,
+      "server_ttft_ms_median": 402.0,
+      "streams": 16,
+      "tokens_per_stream": 256,
+      "temperature": 0.0,
+      "draft": {
+        "rounds": 1552,
+        "accepted": 6608,
+        "drafted": 11744,
+        "accept_rate": 0.5627,
+        "tokens_per_round": 5.26
+      }
+    },
+    "decode.chat.x1": {
+      "decode_tps_median": 43.47,
+      "decode_tps_reps": [
+        43.47,
+        43.47,
+        43.49,
+        43.47
+      ],
+      "ttft_ms_median": 206.2,
+      "server_decode_tps_median": 42.9,
+      "server_decode_tps_reps": [
+        42.9,
+        42.9,
+        42.9,
+        42.9
+      ],
+      "server_ttft_ms_median": 122.5,
+      "server_decode_s_median": 5.949,
+      "tokens": 256,
+      "sha12": "949681205a64",
+      "server_sha": "058456fbc9be",
+      "all_equal": true,
+      "draft": {
+        "rounds": 296,
+        "accepted": 724,
+        "drafted": 4260,
+        "accept_rate": 0.17,
+        "tokens_per_round": 3.45
+      }
+    },
+    "decode.chat.x16": {
+      "aggregate_tps_mean": 427.22,
+      "aggregate_tps_reps": [
+        419.22,
+        435.22
+      ],
+      "per_stream_tps_median": 28.93,
+      "server_per_stream_tps_median": 28.35,
+      "server_ttft_ms_median": 1191.0,
+      "streams": 16,
+      "tokens_per_stream": 256,
+      "temperature": 0.7,
+      "draft": {
+        "rounds": 2690,
+        "accepted": 5470,
+        "drafted": 17142,
+        "accept_rate": 0.3191,
+        "tokens_per_round": 3.03
+      }
+    },
+    "decode.chat.x16_greedy": {
+      "aggregate_tps_mean": 508.19,
+      "aggregate_tps_reps": [
+        509.76,
+        506.61
+      ],
+      "per_stream_tps_median": 31.64,
+      "server_per_stream_tps_median": 31.0,
+      "server_ttft_ms_median": 1189.0,
+      "streams": 16,
+      "tokens_per_stream": 256,
+      "temperature": 0.0,
+      "draft": {
+        "rounds": 2592,
+        "accepted": 5568,
+        "drafted": 14880,
+        "accept_rate": 0.3742,
+        "tokens_per_round": 3.15
+      }
+    }
+  }
+}

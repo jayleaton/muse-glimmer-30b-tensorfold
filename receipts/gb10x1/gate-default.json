@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "kind": "gate",
+  "testkit": "0.5.21",
+  "kit": "78c01df0ec660a4908b82c3f658a44ddd8cc770b",
+  "dev": false,
+  "recipe": "muse-glimmer-nvfp4",
+  "hardware": "gb10x1",
+  "machine": {
+    "gpu_sku": "NVIDIA GB10",
+    "gpu_count": 1,
+    "power_cap_w": null,
+    "card_topology": "single",
+    "tp": 1,
+    "pp": 1,
+    "arch": "aarch64",
+    "nvme_read_gbps": 0.8
+  },
+  "engine": {
+    "name": "cuda",
+    "rev": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+    "tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+    "series": 0
+  },
+  "target": "default",
+  "written": "2026-12-23T15:36:03Z",
+  "mock": false,
+  "results": [
+    {
+      "gate": "conformance",
+      "passed": true,
+      "line": "7 passed of drafted, repeat, concurrent, resumed, refusals, cancel, evict; evict on the disk-tier-off server; 7/7 plants red",
+      "skipped": false,
+      "seconds": 608.0968473450048,
+      "metrics": {}
+    },
+    {
+      "gate": "hashes",
+      "passed": true,
+      "line": "12/12 equal; red with every seed moved",
+      "skipped": false,
+      "seconds": 125.38667317398358,
+      "metrics": {}
+    },
+    {
+      "gate": "cache_parity",
+      "passed": true,
+      "line": "resumed == fresh (45c79fd2d4b6, cached 236 tokens)",
+      "skipped": false,
+      "seconds": 1.8628992410376668,
+      "metrics": {}
+    },
+    {
+      "gate": "long_context",
+      "passed": true,
+      "line": "262144 (4b7a8eac3bc3), 460800 (83f3bac5c4ed)",
+      "skipped": false,
+      "seconds": 1010.2801676039817,
+      "metrics": {}
+    },
+    {
+      "gate": "nondeterminism",
+      "passed": true,
+      "line": "16 copies of fibonacci-raw (up to 16 open at once); one output a mode",
+      "skipped": false,
+      "seconds": 7.122300639981404,
+      "metrics": {}
+    },
+    {
+      "gate": "canary",
+      "passed": true,
+      "line": "3/3 probes",
+      "skipped": false,
+      "seconds": 1.8956700419075787,
+      "metrics": {}
+    },
+    {
+      "gate": "mmlu",
+      "passed": true,
+      "line": "182/200 right (0.910, bar 0.7)",
+      "skipped": false,
+      "seconds": 482.56029268400744,
+      "metrics": {
+        "right": 182,
+        "total": 200
+      }
+    },
+    {
+      "gate": "grounded",
+      "passed": true,
+      "line": "answered 17/17 right, fabricated 0/13, abstained 0/17 (bar 0.8, max fabricated 0)",
+      "skipped": false,
+      "seconds": 47.40780870697927,
+      "metrics": {
+        "right": 17,
+        "fabricated": 0,
+        "abstained": 0,
+        "answerable": 17,
+        "unanswerable": 13
+      }
+    },
+    {
+      "gate": "tools",
+      "passed": true,
+      "line": "8/8 chains",
+      "skipped": false,
+      "seconds": 35.94284495303873,
+      "metrics": {
+        "passed": 8,
+        "chains": 8
+      }
+    }
+  ]
+}

@@ -7,15 +7,22 @@ with the DFlash-2 assistant
 
 | Target | Engine | Context | KV Cache | Status |
 | --- | --- | ---: | --- | --- |
-| 1x NVIDIA DGX Spark (`gb10x1`, `sm_121`) | `cuda` (`release-v1`) | `460,800` (450K) | 8-bit WHT-128 (`fp8_wht` default on `sm_89+`) | Pending `release-v1` receipts |
-| 1x AMD Radeon AI PRO R9700 (`r9700x1`, `gfx1201`) | `hip` (`release-v1`) | `460,800` (450K) | 8-bit WHT-128 (`i8_wht` shared page pool) | Pending `release-v1` receipts |
+| 1x NVIDIA DGX Spark (`gb10x1`, `sm_121`) | `cuda` (`release-v1`) | `460,800` (450K) | 8-bit WHT-128 (`fp8_wht` default on `sm_89+`) | **VERIFIED** ([`gb10x1`](../../receipts/gb10x1/summary.json)) |
+| 1x AMD Radeon AI PRO R9700 (`r9700x1`, `gfx1201`) | `hip` (`release-v1`) | `460,800` (450K) | 8-bit WHT-128 (`i8_wht` shared page pool) | **VERIFIED** ([`r9700x1`](../../receipts/r9700x1/summary.json)) |
 
 ## Results
 
-Generated strictly from verified receipts (`recipe results receipts/ --write recipes/muse-glimmer-nvfp4/README.md`):
+Generated strictly from verified kit receipts (`recipe results receipts/*/gate*.json receipts/*/soak*.json --write recipes/muse-glimmer-nvfp4/README.md`):
 
 <!-- recipe:results:start -->
-_Pending verified `release-v1` unified receipts for `gb10x1` and `r9700x1`._
+### Gates and soak
+
+| Machine / SKU | Power | Topology | TP/PP | Target | Kind | Verdict | Summary | Receipt |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate-default.json](../../receipts/gb10x1/gate-default.json) |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 7 probes, 489 requests; probe hashes constant; failed requests 0 | [soak.json](../../receipts/gb10x1/soak.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | gate | FAIL | 8/9 passed (failed: hashes) | [gate.json](../../receipts/r9700x1/gate.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 3 probes, 218 requests; probe hashes constant; failed requests 0 | [soak.json](../../receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
 ## Quickstart

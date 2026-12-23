@@ -1,0 +1,1647 @@
+{
+  "suite": {
+    "quality": 1,
+    "digest": "85e948ec6aa5"
+  },
+  "protocol": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "concurrency": 1,
+    "thinking": "off: chat_template_kwargs.enable_thinking"
+  },
+  "model": "muse-glimmer",
+  "checkpoint": "meta-models/Muse-Glimmer-1.5-30B-NVFP4@10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "engine": "ab77e843e7",
+  "machine": "r9700x1",
+  "seconds": 287.6,
+  "quality": {
+    "overall": {
+      "items": 228,
+      "passed": 208,
+      "unscored": 0
+    },
+    "categories": {
+      "gsm8k": {
+        "items": 100,
+        "passed": 95
+      },
+      "mmlu": {
+        "items": 100,
+        "passed": 86
+      },
+      "instructions": {
+        "items": 20,
+        "passed": 19
+      },
+      "long_context": {
+        "items": 8,
+        "passed": 8
+      }
+    }
+  },
+  "items": [
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-3",
+      "passed": true,
+      "read": "540",
+      "text": "3 sprints per session \u00d7 3 sessions per week = 9 sprints per week.\n9 sprints \u00d7 60 meters = 540 meters.\n\nAnswer: 540"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-5",
+      "passed": true,
+      "read": "64",
+      "text": "There are 8 full-price glasses and 8 discounted glasses.\n\nFull price: $8 \\times \\$5 = \\$40$\n\nDiscounted price: $60\\%$ of $\\$5 = \\$3$, so $8 \\times \\$3 = \\$24$\n\nTotal: $\\$40 + \\$24 = \\$64$\n\nAnswer: 64"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-23",
+      "passed": true,
+      "read": "8",
+      "text": "From 1:00 PM to 5:00 PM is 4 hours. At 2 centimeters per hour, the candle shortens by $4 \\times 2 = 8$ centimeters.\n\nAnswer: 8"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-54",
+      "passed": true,
+      "read": "40",
+      "text": "Adopted kittens: $7$\n\nPatchy had thrice as many: $3 \\times 7 = 21$\n\nTrixie had: $12$\n\nTotal: $7 + 21 + 12 = 40$\n\nAnswer: 40"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-62",
+      "passed": true,
+      "read": "25000",
+      "text": "After 20 years, each additional year earns 5% of the full $50,000 pension.\n\n30 years is 10 years beyond 20, so she earns $10 \\times 5\\% = 50\\%$ of the full pension.\n\n$0.50 \\times \\$50{,}000 = \\$25{,}000$ per year.\n\nAnswer: 25000"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-80",
+      "passed": true,
+      "read": "10",
+      "text": "Each girl got $24 \\div 6 = 4$ liters, so two girls got $8$ liters. With the boy's $6$ liters, $14$ liters were used. $24 - 14 = 10$ liters remain.\n\nAnswer: 10"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-83",
+      "passed": true,
+      "read": "600",
+      "text": "3 bushes \u00d7 25 roses per bush = 75 roses total.  \n75 roses \u00d7 8 thorns per rose = 600 thorns.\n\nAnswer: 600"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-86",
+      "passed": true,
+      "read": "22",
+      "text": "The first ringing was 4 times.\n\nThe second was three times as long: $4 \\times 3 = 12$ times.\n\nThe third was half as long as the second: $12 \\div 2 = 6$ times.\n\nTotal: $4 + 12 + 6 = 22$.\n\nAnswer: 22"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-106",
+      "passed": true,
+      "read": "72",
+      "text": "Inner dimensions subtract 2 inches (1 inch on each side) from each outer dimension:\n$5-2=3$, $6-2=4$, $4-2=2$.\n\nVolume per box: $3 \\times 4 \\times 2 = 24$ cubic inches.\n\nFor 3 boxes: $3 \\times 24 = 72$.\n\nAnswer: 72"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-118",
+      "passed": true,
+      "read": "4",
+      "text": "First day: $2 \\times 5 = 10$ vehicles.\n\nSecond day vehicles: $30 - 10 = 20$.\n\nContainers on second day: $20 \\div 5 = 4$.\n\nAnswer: 4"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-120",
+      "passed": true,
+      "read": "240",
+      "text": "Miguel uses $2 \\times 30 = 60$ sheets per week. A month has 4 weeks, so $60 \\times 4 = 240$ sheets.\n\nAnswer: 240"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-140",
+      "passed": true,
+      "read": "20",
+      "text": "Semi-automatic cars: $20 - 12 - 4 = 4$\n\nPercentage: $\\frac{4}{20} \\times 100 = 20\\%$\n\nAnswer: 20"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-157",
+      "passed": false,
+      "read": "cut at 512 tokens (no number)",
+      "text": "Blake runs 15 round trips of 100 yards: $15 \\times 200 = 3000$ yards.\n\nKelly runs 1 round trip of 100 yards, plus 34 trips of 40 yards out and back: $200 + 34 \\times 80 = 200 + 2720 = 2920$ yards.\n\nBl"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-167",
+      "passed": true,
+      "read": "16",
+      "text": "Let Brooke's age be $b$. Then Seth's age is $2b$.\n\nIn 2 years their ages will be $b+2$ and $2b+2$, with sum 28:\n$$(b+2) + (2b+2) = 28$$\n$$3b + 4 = 28$$\n$$3b = 24$$\n$$b = 8$$\n\nSo Seth is $2 \\times 8 = 16$.\n\nAnswer: 16"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-174",
+      "passed": true,
+      "read": "95",
+      "text": "Each potato takes $1.5$ minutes $=90$ seconds to peel plus $5$ seconds to cut, for $95$ seconds total.\n\nFor $60$ potatoes: $60 \\times 95 = 5700$ seconds $= 95$ minutes.\n\nAnswer: 95"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-189",
+      "passed": true,
+      "read": "34",
+      "text": "Tickets cost $20.25, so food cost $20.25 - $4.50 = $15.75. Rides cost $2 \\times \\$33 = \\$66$. Total cost is $\\$20.25 + \\$15.75 + \\$66 = \\$102$. Split evenly among 3 friends: $\\$102 \\div 3 = \\$34$.\n\nAnswer: 34"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-205",
+      "passed": true,
+      "read": "98",
+      "text": "The lowest of the first five scores is 71. If the sixth score is at least 71, it will be the one dropped, so the average of the other five must be 93:\n\n$$\\frac{89+92+100+86+x}{5}=93$$\n$$367+x=465$$\n$$x=98$$\n\nThis is consistent with $x \\ge 71$.\n\nAnswer: 98"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-221",
+      "passed": true,
+      "read": "90",
+      "text": "Left after use: $120 - 90 = 30$ liters. Rainwater collected: $2 \\times 30 = 60$ liters. Total now: $30 + 60 = 90$ liters.\n\nAnswer: 90"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-278",
+      "passed": true,
+      "read": "40",
+      "text": "Each person's age increases by 10 years, so the total increases by $10 + 10 = 20$.\n\n$20 + 20 = 40$\n\nAnswer: 40"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-297",
+      "passed": true,
+      "read": "55",
+      "text": "Total sold: $20 + 15 + 12 + 18 = 65$ crates.\n\nShortfall from target: $120 - 65 = 55$ crates.\n\nAnswer: 55"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-310",
+      "passed": true,
+      "read": "2050",
+      "text": "Suits cost $6 \\times 100 = 600$. Suitcases cost $3 \\times 50 = 150$. The flight costs $5 \\times 100 + 700 = 1200$. Total spent is $600 + 150 + 1200 = 1950$. Remaining after saving $2000$ is $6000 - 1950 - 2000 = 2050$.\n\nAnswer: 2050"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-312",
+      "passed": true,
+      "read": "32",
+      "text": "Jane is 3 years younger than Quinn, so Jane is $30 - 3 = 27$. Trent is 5 years older than Jane, so Trent is $27 + 5 = 32$.\n\nAnswer: 32"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-328",
+      "passed": true,
+      "read": "2",
+      "text": "40 percentage points remain. At 3 minutes per point, this takes $40 \\times 3 = 120$ minutes, which is 2 hours.\n\nAnswer: 2"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-340",
+      "passed": false,
+      "read": "5",
+      "text": "Josh starts with 3 balls and adds 1 per week: week 1 has 3, week 2 has 4, week 3 has 5, and week 4 has 6 balls. He drops 3, but 2 are caught and recovered; only 1 is lost, leaving $6-1=5$ balls.\n\nAnswer: 5"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-348",
+      "passed": true,
+      "read": "10",
+      "text": "Before: $10 \\times \\$100 = \\$1000$ per day.\nNow: $5 \\times \\$220 = \\$1100$ per day.\nIncrease: $\\$1100 - \\$1000 = \\$100$, which is $100/1000 = 10\\%$ more.\n\nAnswer: 10"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-355",
+      "passed": true,
+      "read": "34",
+      "text": "The shortest tree is 6 feet tall. The second tree is $6 + 5 = 11$ feet tall. Together they are $6 + 11 = 17$ feet. The tallest tree is twice that: $2 \\times 17 = 34$ feet.\n\nAnswer: 34"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-368",
+      "passed": false,
+      "read": "10",
+      "text": "Sara has 8 points. Erin now has three times as many: $3 \\times 8 = 24$ points. She scored 14 to get there, so before she had $24 - 14 = 10$ points.\n\nAnswer: 10"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-381",
+      "passed": true,
+      "read": "67",
+      "text": "Cho hiked $14 \\times 8 = 112$ kilometers.\nChloe hiked $9 \\times 5 = 45$ kilometers.\nDifference: $112 - 45 = 67$ kilometers.\n\nAnswer: 67"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-393",
+      "passed": true,
+      "read": "20",
+      "text": "Writing: 4 hours = 240 minutes\nRecording: half of 4 hours = 2 hours = 120 minutes\nEditing: 90 minutes\n\nTotal time = 240 + 120 + 90 = 450 minutes\n\nPercentage editing = 90 / 450 = 0.20 = 20%\n\nAnswer: 20"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-429",
+      "passed": true,
+      "read": "13",
+      "text": "Indras has 6 letters. Half of 6 is 3, so her sister's name has $3 + 4 = 7$ letters. Together they have $6 + 7 = 13$ letters.\n\nAnswer: 13"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-436",
+      "passed": true,
+      "read": "15",
+      "text": "Each piece weighs $20 \\div 8 = 2.5$ ounces. Two pieces are eaten, leaving $8 - 2 = 6$ pieces, weighing $6 \\times 2.5 = 15$ ounces.\n\nAnswer: 15"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-440",
+      "passed": true,
+      "read": "98",
+      "text": "The length is $3 \\text{ yards} = 9 \\text{ feet}$.  \nWidth $= 360 \\div 9 = 40$ feet.  \nPerimeter $= 2(9 + 40) = 98$ feet.\n\nAnswer: 98"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-443",
+      "passed": true,
+      "read": "59",
+      "text": "Jon's total time is $40 + 80 + 50 = 170$ minutes.\n\nJames's swim is $10\\%$ less time: $40 \\times 0.9 = 36$ minutes.\nJames's bike is $80 + 5 = 85$ minutes.\n\nJames finishes $10$ minutes after Jon, so his total is $180$ minutes.\n\nHis run time is $180 - 36 - 85 = 59$ minutes.\n\nAnswer: 59"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-462",
+      "passed": true,
+      "read": "71",
+      "text": "Half of Leila's $100 is $50. Ali now has $21 + $50 = $71.\n\nAnswer: 71"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-477",
+      "passed": true,
+      "read": "20",
+      "text": "Allergic to dairy or peanuts: $9 + 6 - 3 = 12$\n\nNot allergic to anything: $32 - 12 = 20$\n\nAnswer: 20"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-496",
+      "passed": true,
+      "read": "38",
+      "text": "In four years Angela will be $3 \\times 14 = 42$ years old, so now she is $42 - 4 = 38$ years old.\n\nAnswer: 38"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-519",
+      "passed": true,
+      "read": "280",
+      "text": "Rob takes 2 hours = 120 minutes. Double that is 240 minutes. Adding 40 minutes gives 280 minutes.\n\nAnswer: 280"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-526",
+      "passed": true,
+      "read": "21",
+      "text": "The added device uses $2$ kWh per day, so in a week it uses $2 \\times 7 = 14$ kWh. At $\\$1.50$ per kWh, this costs $14 \\times 1.50 = 21$ dollars more per week.\n\nAnswer: 21"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-531",
+      "passed": true,
+      "read": "66",
+      "text": "First stop: $8$ get off, $5 \\times 8 = 40$ get on.\n$48 - 8 + 40 = 80$ passengers.\n\nSecond stop: $21$ get off, $21 \\div 3 = 7$ get on.\n$80 - 21 + 7 = 66$ passengers.\n\nAnswer: 66"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-537",
+      "passed": true,
+      "read": "188",
+      "text": "First book: 31 mm\nSecond book: 50 mm\nThird book: 50 - 5 = 45 mm\nFourth book: 2 \u00d7 31 = 62 mm\n\nTotal: 31 + 50 + 45 + 62 = 188 mm\n\nAnswer: 188"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-545",
+      "passed": true,
+      "read": "30",
+      "text": "He walks 3 miles to work and 3 miles back, for 6 miles per day. For 5 days, that's $6 \\times 5 = 30$ miles.\n\nAnswer: 30"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-547",
+      "passed": true,
+      "read": "81",
+      "text": "Round 1: $3$\nRound 2: $3 \\times 3 = 9$\nRound 3: $9 \\times 3 = 27$\nRound 4: $27 \\times 3 = 81$\n\nAnswer: 81"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-549",
+      "passed": true,
+      "read": "398",
+      "text": "James's play set has 80 toys, so five times larger is $5 \\times 80 = 400$ toys. Jonathan needs 2 more than he currently has to reach 400, so he has $400 - 2 = 398$ toys.\n\nAnswer: 398"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-573",
+      "passed": true,
+      "read": "600",
+      "text": "2 years = 24 months. She removes $24 \\times 100 = \\$2400$. Remaining: $3000 - 2400 = 600$.\n\nAnswer: 600"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-595",
+      "passed": true,
+      "read": "13",
+      "text": "Let Jerry's current age be $x$. Then $x = 2(x-5)$, so $x = 2x - 10$, giving $x = 10$. In 3 years he will be $10 + 3 = 13$.\n\nAnswer: 13"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-603",
+      "passed": true,
+      "read": "1800",
+      "text": "Ruiz makes $120 \\div 2 = 60$ pounds per hour, so in 12 hours he makes $60 \\times 12 = 720$ pounds.\n\nMarissa makes $\\frac34 \\times 120 = 90$ pounds per hour, so in 12 hours she makes $90 \\times 12 = 1080$ pounds.\n\nTogether: $720 + 1080 = 1800$ pounds.\n\nAnswer: 1800"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-605",
+      "passed": true,
+      "read": "42",
+      "text": "First 4 hours: $4 \\times 15 = 60$ cups at $\\$0.50$ each, earning $60 \\times 0.50 = \\$30$.\n\nNext 2 hours: $2 \\times 10 = 20$ cups at $\\$0.60$ each, earning $20 \\times 0.60 = \\$12$.\n\nTotal: $30 + 12 = \\$42$.\n\nAnswer: 42"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-612",
+      "passed": true,
+      "read": "30",
+      "text": "The first player ate 6 ounces. The second ate $8 \\times 1 = 8$ ounces. The third ate 1 pound $= 16$ ounces. The last two ate no meat.\n\n$6 + 8 + 16 = 30$\n\nAnswer: 30"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-613",
+      "passed": true,
+      "read": "93000",
+      "text": "March has 31 days.\n\n1000 members \u00d7 3 posts per day \u00d7 31 days = 93,000 posts\n\nAnswer: 93000"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-624",
+      "passed": true,
+      "read": "85",
+      "text": "Baseball coach: $9 \\times \\$3 = \\$27$\nBasketball coach: $8 \\times \\$14 = \\$112$\nDifference: $\\$112 - \\$27 = \\$85$\n\nAnswer: 85"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-645",
+      "passed": true,
+      "read": "48",
+      "text": "One bag contains $8 \\times 2 = 16$ kilograms. Three bags contain $3 \\times 16 = 48$ kilograms.\n\nAnswer: 48"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-652",
+      "passed": false,
+      "read": "105",
+      "text": "Total time is 4 hours, with 1 hour free, so 3 paid hours.\n\nCosts: $15, $30, $60\n\nTotal: $15 + $30 + $60 = $105\n\nAnswer: 105"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-669",
+      "passed": true,
+      "read": "132",
+      "text": "Per muffin: $5 + 3 + 0.25 = 8.25$ tablespoons.\n\nFor 16 muffins: $8.25 \\times 16 = 132$ tablespoons.\n\nAnswer: 132"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-670",
+      "passed": true,
+      "read": "4",
+      "text": "Total candy: $3 + 5 + 4 = 12$ pounds. Shared equally among 3 people: $12 \\div 3 = 4$ pounds each.\n\nAnswer: 4"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-674",
+      "passed": true,
+      "read": "12",
+      "text": "20 feet = 240 inches. It needs to grow $600 - 240 = 360$ inches. At 30 inches per day, $360 \\div 30 = 12$ days.\n\nAnswer: 12"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-687",
+      "passed": true,
+      "read": "13",
+      "text": "Let the twins be age $T$ and the triplets be age $R$.\n\n$T = R + 7$ and $2T + 3R = 44$.\n\nSubstituting: $2(R+7) + 3R = 44$, so $5R = 30$, $R = 6$, and $T = 13$.\n\nAnswer: 13"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-706",
+      "passed": true,
+      "read": "9",
+      "text": "The rate is $2100 \\div 3 = \\$700$ per hour. To raise $6300, they need $6300 \\div 700 = 9$ hours total.\n\nAnswer: 9"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-709",
+      "passed": true,
+      "read": "3000",
+      "text": "Chocolate rate: $100 \\div 2 = 50$ quarts per hour.\nVanilla rate: $50 \\div 4 = 12.5$ quarts per hour.\nCombined rate: $50 + 12.5 = 62.5$ quarts per hour.\nIn 48 hours: $62.5 \\times 48 = 3000$ quarts.\n\nAnswer: 3000"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-717",
+      "passed": true,
+      "read": "5",
+      "text": "Pencils: $6 \\times \\$0.50 = \\$3.00$\nErasers: $8 \\times \\$0.25 = \\$2.00$\nTotal cost: $\\$3.00 + \\$2.00 = \\$5.00$\nChange: $\\$10.00 - \\$5.00 = \\$5.00$\n\nAnswer: 5"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-730",
+      "passed": true,
+      "read": "8",
+      "text": "Parker needs $4 \\times 30 = 120$ pieces of gum for 30 days.\n\n$120 \\div 15 = 8$ packs.\n\nAnswer: 8"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-791",
+      "passed": true,
+      "read": "100",
+      "text": "172 - 47 + 13 - 38 = 100\n\nAnswer: 100"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-804",
+      "passed": true,
+      "read": "20",
+      "text": "The second car gains $70 - 60 = 10$ miles per hour on the first car. In 2 hours the separation is $10 \\times 2 = 20$ miles.\n\nAnswer: 20"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-806",
+      "passed": true,
+      "read": "70",
+      "text": "Fourth grade pass rate is $40/100 = 40\\%$, so fifth grade pass rate is $80\\%$. Fifth graders passing: $0.80 \\times 400 = 320$.\n\nTotal passing: $340 + 40 + 320 = 700$ out of $500 + 100 + 400 = 1000$ students, which is $70\\%$.\n\nAnswer: 70%"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-808",
+      "passed": true,
+      "read": "12",
+      "text": "Drank: $4 \\times 1.5 + 16 \\times 2 = 6 + 32 = 38$ quarts.  \nTotal initially: $38 + 10 = 48$ quarts.  \n$48 \\div 4 = 12$ gallons.\n\nAnswer: 12"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-822",
+      "passed": true,
+      "read": "1260",
+      "text": "30 cycles \u00d7 5 tasks = 150 tasks per day\n150 \u00d7 $1.20 = $180 per day\n$180 \u00d7 7 days = $1260\n\nAnswer: 1260"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-824",
+      "passed": true,
+      "read": "52",
+      "text": "Cat food: $8 \\times 11 = 88$ tins\nDog food: $6 \\times 6 = 36$ tins\nDifference: $88 - 36 = 52$\n\nAnswer: 52"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-840",
+      "passed": true,
+      "read": "16",
+      "text": "The remaining lengths are:\n$12 \\times \\frac16 = 2$ mm, $12 \\times \\frac23 = 8$ mm, and $12 \\times \\frac12 = 6$ mm.\n\nTotal: $2 + 8 + 6 = 16$ mm.\n\nAnswer: 16"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-845",
+      "passed": true,
+      "read": "12",
+      "text": "The number good at both is $20 - 5 - 8 = 7$.  \nGood at math is math-only plus both: $5 + 7 = 12$.\n\nAnswer: 12"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-855",
+      "passed": true,
+      "read": "13",
+      "text": "Let my age be $x$.\n\nBrother: $x+3$\nSister: $x-2$\nMom: $3(x+3)-1 = 3x+8$\n\nSum: $x + (x+3) + (x-2) + (3x+8) = 87$\n$6x + 9 = 87$\n$6x = 78$\n$x = 13$\n\nAnswer: 13"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-857",
+      "passed": true,
+      "read": "14000",
+      "text": "Initial amount is 4000 gallons. After doubling it becomes $4000 \\times 2 = 8000$ gallons. Adding the increase of 6000 gallons gives $8000 + 6000 = 14000$ gallons.\n\nAnswer: 14000"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-865",
+      "passed": true,
+      "read": "23",
+      "text": "Red cars: 12\nGreen cars: $12 - 2 = 10$\nBlue cars: $3 \\times 10 = 30$\n\nTotal non-yellow cars: $12 + 10 + 30 = 52$\nYellow cars: $75 - 52 = 23$\n\nAnswer: 23"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-880",
+      "passed": true,
+      "read": "10",
+      "text": "She sells $20 \\times \\$2 = \\$40$ of rope. A new $20$ meter rope costs $20 \\times \\$1.5 = \\$30$. She has $\\$40 - \\$30 = \\$10$ left.\n\nAnswer: 10"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-902",
+      "passed": true,
+      "read": "8",
+      "text": "5 notebooks cost $5 \\times \\$1.50 = \\$7.50$. Adding one ballpen at $\\$0.50$ gives $\\$7.50 + \\$0.50 = \\$8.00$.\n\nAnswer: 8"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-928",
+      "passed": true,
+      "read": "60",
+      "text": "Monday: 39\nTuesday: $2 \\times 39 = 78$\nWednesday: $2 \\times 39 = 78$\nThursday: 48\nFriday: 57\n\nTotal: $39 + 78 + 78 + 48 + 57 = 300$\n\nAverage: $300 \\div 5 = 60$\n\nAnswer: 60"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-930",
+      "passed": true,
+      "read": "14",
+      "text": "31 + 8 + 9 = 48 toys before the bouncy balls. 62 - 48 = 14 bouncy balls.\n\nAnswer: 14"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-993",
+      "passed": true,
+      "read": "11",
+      "text": "The second plane makes 44 trips, which is half of the first plane's trips, so the first plane makes $44 \\times 2 = 88$ trips per day.\n\nThree-quarters go to Greece, leaving $88 - \\frac34 \\cdot 88 = 88 - 66 = 22$ trips split equally between France and Germany.\n\n$22 / 2 = 11$ trips go to France.\n\nAnswer: 11"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-999",
+      "passed": true,
+      "read": "25",
+      "text": "Let each kid get $x$. Then each adult gets $2x$.\n\nTotal parts $= 2(2x) + 4x = 8x$.\n\nAdult share $= \\frac{2x}{8x} = \\frac14 = 25\\%$.\n\nAnswer: 25"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1005",
+      "passed": true,
+      "read": "1490",
+      "text": "Number of females: $50 \\times \\frac{3}{5} = 30$\n\nBabies per month: $30 \\times 4 = 120$\n\nBabies in a year: $120 \\times 12 = 1440$\n\nTotal population: $50 + 1440 = 1490$\n\nAnswer: 1490"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1050",
+      "passed": true,
+      "read": "655",
+      "text": "Bernice drove $325 \\times 4 = 1300$ kilometers.\n\nRemaining distance: $1955 - 1300 = 655$ kilometers.\n\nAnswer: 655"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1065",
+      "passed": true,
+      "read": "95",
+      "text": "(100 + 100 + 100 + 80) / 4 = 380 / 4 = 95\n\nAnswer: 95"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1079",
+      "passed": true,
+      "read": "10",
+      "text": "Mr. Rogers bought the watch for $0.75 \\times 2000 = \\$1500$. He sold it for $1.20 \\times 1500 = \\$1800$. The discount from the original price is $\\frac{2000-1800}{2000} \\times 100\\% = 10\\%$.\n\nAnswer: 10"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1084",
+      "passed": true,
+      "read": "20",
+      "text": "Let Sam get $x$ feet. Then Harry gets $x+60$ feet.\n\n$x + (x+60) = 100$\n$2x + 60 = 100$\n$2x = 40$\n$x = 20$\n\nAnswer: 20"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1102",
+      "passed": true,
+      "read": "113",
+      "text": "Initial charge: $85.00\nReturn: $85.00 - $15.00 = $70.00\nFrying pan: $20.00 \\times 0.80 = $16.00\nTowels: $30.00 \\times 0.90 = $27.00\nNew balance: $70.00 + $16.00 + $27.00 = $113.00\n\nAnswer: 113"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1108",
+      "passed": true,
+      "read": "38",
+      "text": "19 + 26 = 45\n45 - 7 = 38\n\nAnswer: 38"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1113",
+      "passed": true,
+      "read": "-3",
+      "text": "2 - 8 + 3 = -3\n\nAnswer: -3"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1118",
+      "passed": true,
+      "read": "5",
+      "text": "Initial males: $4+3=7$. Initial females: $7+5=12$, for $12-7=5$ more females.\n\nBought males: $2+2=4$. Bought females: $1+3=4$, for no change in the difference.\n\nTotal difference remains $5$.\n\nAnswer: 5"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1126",
+      "passed": true,
+      "read": "50",
+      "text": "Half the circumference is $40{,}000 \\div 2 = 20{,}000$ kilometers. At $400$ kilometers per day, this takes $20{,}000 \\div 400 = 50$ days.\n\nAnswer: 50"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1148",
+      "passed": true,
+      "read": "9",
+      "text": "Three dozen is $3 \\times 12 = 36$ eggs. Dividing equally among 4 children gives $36 \\div 4 = 9$ eggs each.\n\nAnswer: 9"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1150",
+      "passed": true,
+      "read": "21",
+      "text": "30 - 24 = 6 roses left, then 6 + 15 = 21 roses.\n\nAnswer: 21"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1155",
+      "passed": true,
+      "read": "13",
+      "text": "The second song is $5 \\times 1.6 = 8$ minutes long. The total is $5 + 8 = 13$ minutes.\n\nAnswer: 13"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1161",
+      "passed": false,
+      "read": "140",
+      "text": "Half of 80 m\u00b2 is 40 m\u00b2, sold for $50.\n1/4 of 80 m\u00b2 is 20 m\u00b2, sold for $30.\nRemaining land is 80 - 40 - 20 = 20 m\u00b2, sold at $3/m\u00b2 for $60.\nTotal: $50 + $30 + $60 = $140.\n\nAnswer: 140"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1207",
+      "passed": true,
+      "read": "64",
+      "text": "Total weight: $56 + 46 + 26 = 128$ kilograms.\n\nEarnings: $128 \\times \\$0.50 = \\$64$.\n\nAnswer: 64"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1211",
+      "passed": true,
+      "read": "448",
+      "text": "One dose uses $14$ mL of the first medicine and $3 \\times 14 = 42$ mL of the second, for a total of $14 + 42 = 56$ mL per dose.\n\nFor 8 doses: $56 \\times 8 = 448$ mL.\n\nAnswer: 448"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1233",
+      "passed": true,
+      "read": "81",
+      "text": "He ate $60 \\times \\frac{2}{5} = 24$ apples, leaving $60 - 24 = 36$ apples. He gave his sister $25\\%$ of $36 = 9$ apples, leaving $36 - 9 = 27$ apples. Selling them at $\\$3$ each gives $27 \\times 3 = \\$81$.\n\nAnswer: 81"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1238",
+      "passed": true,
+      "read": "520",
+      "text": "Per week: pasta $1.00 + cheddar $3.00 + gruyere $2 \\times \\$3.00 = \\$6.00$, for a total of $\\$10.00$.\n\nIn a year of 52 weeks: $52 \\times \\$10.00 = \\$520.00$.\n\nAnswer: 520"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1243",
+      "passed": true,
+      "read": "50",
+      "text": "The discounted price is $18.00 - $3.00 = $15.00, or 1500 cents. Dividing by 30 sticks gives 1500 / 30 = 50 cents per stick.\n\nAnswer: 50"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1246",
+      "passed": true,
+      "read": "3360",
+      "text": "Total games played: $4 \\times 40 = 160$ games.\n\nTotal points: $160 \\times 21 = 3360$ points.\n\nAnswer: 3360"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1284",
+      "passed": true,
+      "read": "25",
+      "text": "Start with 5 children.\n\nSecond street: each child brings 1 more, so the group doubles to $5 \\times 2 = 10$.\n\nThird street: each child brings 2 more, so the group triples to $10 \\times 3 = 30$.\n\nThe original 5 leave: $30 - 5 = 25$.\n\nAnswer: 25"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1303",
+      "passed": true,
+      "read": "4",
+      "text": "Initial holes: $6 \\times 14 = 84$\n\nNet reduction per day: $9 - 6 = 3$ holes\n\nDays needed: $84 \\div 3 = 28$ days $= 4$ weeks\n\nAnswer: 4"
+    },
+    {
+      "category": "gsm8k",
+      "id": "gsm8k-1315",
+      "passed": true,
+      "read": "5",
+      "text": "Ana peels $60 \\div 3 = 20$ oranges in an hour.\nJane peels $60 \\div 4 = 15$ oranges in an hour.\nThe difference is $20 - 15 = 5$.\n\nAnswer: 5"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-50",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-161",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-163",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-294",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-502",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-593",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-600",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-631",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-802",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-1768",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-1839",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-1848",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-1949",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2171",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2287",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2312",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2348",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2363",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-2583",
+      "passed": false,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3041",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3179",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3295",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3652",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3720",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3736",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-3858",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-4076",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-4876",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-5186",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-5393",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-5638",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-5765",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6138",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6194",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6498",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6558",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6560",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6643",
+      "passed": false,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6760",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6764",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-6818",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7345",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7440",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7449",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7739",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7825",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-7946",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8248",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8271",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8479",
+      "passed": false,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8500",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8622",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8637",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8678",
+      "passed": false,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-8984",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9098",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9137",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9142",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9224",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9300",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9346",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9360",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9388",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9436",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9639",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9861",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-9874",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10159",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10172",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10514",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10558",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10921",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-10949",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11181",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11309",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11323",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11468",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11525",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11657",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11765",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11789",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11907",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11909",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-11942",
+      "passed": false,
+      "read": "cut at 512 tokens (no answer)",
+      "text": ""
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12113",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12191",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12215",
+      "passed": false,
+      "read": "cut at 512 tokens (no answer)",
+      "text": ""
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12385",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12459",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12505",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12511",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12655",
+      "passed": true,
+      "read": "C",
+      "text": "C"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12758",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12793",
+      "passed": false,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-12923",
+      "passed": false,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-13001",
+      "passed": false,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-13161",
+      "passed": true,
+      "read": "A",
+      "text": "A"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-13349",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-13568",
+      "passed": true,
+      "read": "B",
+      "text": "B"
+    },
+    {
+      "category": "mmlu",
+      "id": "mmlu-14025",
+      "passed": true,
+      "read": "D",
+      "text": "D"
+    },
+    {
+      "category": "instructions",
+      "id": "if-words-50",
+      "passed": true,
+      "read": "all checks",
+      "text": "A tall lighthouse stands on dark cliffs, its white tower striped with black. Its bright beam sweeps across the black sea, cutting through fog and guiding ships safely home through the night."
+    },
+    {
+      "category": "instructions",
+      "id": "if-words-120",
+      "passed": false,
+      "read": "cut at 400 tokens (no answer)",
+      "text": ""
+    },
+    {
+      "category": "instructions",
+      "id": "if-json-city",
+      "passed": true,
+      "read": "all checks",
+      "text": "{\"city\": \"Tokyo\", \"country\": \"Japan\", \"population\": 14000000}"
+    },
+    {
+      "category": "instructions",
+      "id": "if-json-list",
+      "passed": true,
+      "read": "all checks",
+      "text": "{\"colors\": [\"red\", \"green\", \"blue\"]}"
+    },
+    {
+      "category": "instructions",
+      "id": "if-no-comma",
+      "passed": true,
+      "read": "all checks",
+      "text": "Autumn leaves fall in golden shades across quiet parks and fields. Crisp air and warm sunlight make evenings feel calm and peaceful."
+    },
+    {
+      "category": "instructions",
+      "id": "if-lowercase",
+      "passed": true,
+      "read": "all checks",
+      "text": "rivers carry water from mountains to the sea and shape the landscapes they flow through."
+    },
+    {
+      "category": "instructions",
+      "id": "if-uppercase",
+      "passed": true,
+      "read": "all checks",
+      "text": "SAFETY FIRST ALWAYS WEAR YOUR HELMET"
+    },
+    {
+      "category": "instructions",
+      "id": "if-ends-with",
+      "passed": true,
+      "read": "all checks",
+      "text": "Hi Alex,\n\nJust confirming our meeting tomorrow at 10:00 AM in Conference Room B to review the project timeline.\n\nSee you then."
+    },
+    {
+      "category": "instructions",
+      "id": "if-starts-with",
+      "passed": true,
+      "read": "all checks",
+      "text": "No \u2014 water itself isn't wet; wetness is a property of an object that has water on its surface."
+    },
+    {
+      "category": "instructions",
+      "id": "if-bullets-4",
+      "passed": true,
+      "read": "all checks",
+      "text": "- Switch to LED light bulbs throughout your home\n- Seal drafts around windows and doors with weatherstripping\n- Use a programmable thermostat to lower heating and cooling when away\n- Unplug electronics and chargers when not in use"
+    },
+    {
+      "category": "instructions",
+      "id": "if-bullets-3",
+      "passed": true,
+      "read": "all checks",
+      "text": "- It improves cognitive flexibility and problem-solving skills.\n- It opens up new career and travel opportunities.\n- It helps you connect with different cultures and people."
+    },
+    {
+      "category": "instructions",
+      "id": "if-paragraphs-2",
+      "passed": true,
+      "read": "all checks",
+      "text": "The sea stretches endlessly to the horizon, its surface shifting between deep blue and shimmering silver as the wind moves across it. Waves rise and fall in a constant rhythm, carrying salt spray into the air and leaving foam along the shore, while beneath the surface, tides pull and push with a quiet, powerful force that has shaped coastlines for centuries.\n\nBeyond its beauty, the sea sustains life in ways both visible and hidden. Fish, birds, and countless smaller creatures depend on its currents and depths, and people have long relied on it for food, trade, and travel. To stand beside it is to feel both small and connected, reminded that the same water that laps at the beach also links distant lands and carries stories across the world."
+    },
+    {
+      "category": "instructions",
+      "id": "if-keyword-3",
+      "passed": true,
+      "read": "all checks",
+      "text": "Gardens are peaceful places where green grass, green leaves, and green vegetables grow together in the sunshine. A well-tended garden can be a bright green oasis in the middle of a busy city, offering fresh air, colorful flowers, and a quiet spot to relax."
+    },
+    {
+      "category": "instructions",
+      "id": "if-include",
+      "passed": true,
+      "read": "all checks",
+      "text": "The cat rode the bicycle past the lantern."
+    },
+    {
+      "category": "instructions",
+      "id": "if-exclude",
+      "passed": true,
+      "read": "all checks",
+      "text": "Turquoise waves lap gently against a wide, pale shore dotted with shells and driftwood. Families build castles, children splash in shallow pools, and gulls circle overhead as a soft breeze carries the scent of salt."
+    },
+    {
+      "category": "instructions",
+      "id": "if-one-word",
+      "passed": true,
+      "read": "all checks",
+      "text": "Au"
+    },
+    {
+      "category": "instructions",
+      "id": "if-number-only",
+      "passed": true,
+      "read": "all checks",
+      "text": "366"
+    },
+    {
+      "category": "instructions",
+      "id": "if-french",
+      "passed": true,
+      "read": "all checks",
+      "text": "Il faut boire de l'eau pour hydrater le corps et permettre \u00e0 ses organes de fonctionner correctement."
+    },
+    {
+      "category": "instructions",
+      "id": "if-title",
+      "passed": true,
+      "read": "all checks",
+      "text": "<<Whispers of the Sky>>\n\nSoft rain taps on the windowpane,\nA silver curtain falls again.\nThe earth drinks deep, the leaves unfold,\nAnd quiet stories softly told.\n\nThunder hums a distant song,\nWhile puddles shimmer, bright and long.\nIn every drop, a gentle grace \u2014\nThe sky's soft kiss upon the place."
+    },
+    {
+      "category": "instructions",
+      "id": "if-quote",
+      "passed": true,
+      "read": "all checks",
+      "text": "\"A library is for providing free access to books, information, and resources for learning, research, and enjoyment.\""
+    },
+    {
+      "category": "long_context",
+      "id": "lc-room",
+      "passed": true,
+      "read": "31",
+      "text": "31"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-budget",
+      "passed": true,
+      "read": "17",
+      "text": "17"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-year",
+      "passed": true,
+      "read": "1852",
+      "text": "1852"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-wells",
+      "passed": true,
+      "read": "4",
+      "text": "4"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-limit",
+      "passed": true,
+      "read": "37",
+      "text": "37"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-staff",
+      "passed": true,
+      "read": "29",
+      "text": "29"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-days",
+      "passed": true,
+      "read": "13",
+      "text": "13"
+    },
+    {
+      "category": "long_context",
+      "id": "lc-houses",
+      "passed": true,
+      "read": "1450",
+      "text": "1450"
+    }
+  ],
+  "tested_engine": {
+    "branch": "fork/muse-glimmer/release-v1",
+    "commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+    "binary_sha256": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe",
+    "profile": "default",
+    "hardware": "r9700x1"
+  }
+}

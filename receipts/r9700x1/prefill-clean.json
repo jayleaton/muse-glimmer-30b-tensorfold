@@ -1,0 +1,225 @@
+{
+  "schema": 1,
+  "kind": "prefill_clean",
+  "verified_at_utc": "2026-12-23T15:13:00Z",
+  "branch": "fork/muse-glimmer/release-v1",
+  "commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "commit_short": "ab77e843e7",
+  "recipe": "muse-glimmer-nvfp4",
+  "recipe_commit": "e83599a",
+  "kit_commit": "78c01df0ec660a4908b82c3f658a44ddd8cc770b",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "hardware": "r9700x1",
+  "gpu": "1x AMD Radeon AI PRO R9700 (gfx1201, 32 GiB, PCIe, 300W cap)",
+  "profile": "default",
+  "binaries_sha256": {
+    "tensorfold-native": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe",
+    "libtfgrammar.so": "842fb7f41ac3676063e705be75dd958aba550e7714bc55a81943e65f3b38b97f",
+    "tf-hip-kernel-contract": "8cf80381c30d72461ea507cf939d9eb28d1c4843eadc4c10dc7c7519bf01417a"
+  },
+  "all_cold": true,
+  "all_needles_found": true,
+  "summary_median_prefill_tps": {
+    "4K": {
+      "prompt_tokens": 4088,
+      "ttft_s": 2.0648,
+      "prefill_tps": 1979.8,
+      "reps": 3,
+      "all_cold": true,
+      "all_needles_found": true
+    },
+    "32K": {
+      "prompt_tokens": 32774,
+      "ttft_s": 14.8459,
+      "prefill_tps": 2207.6,
+      "reps": 3,
+      "all_cold": true,
+      "all_needles_found": true
+    },
+    "106K": {
+      "prompt_tokens": 106503,
+      "ttft_s": 53.1594,
+      "prefill_tps": 2003.4,
+      "reps": 2,
+      "all_cold": true,
+      "all_needles_found": true
+    },
+    "460K": {
+      "prompt_tokens": 459573,
+      "ttft_s": 341.4578,
+      "prefill_tps": 1345.9,
+      "reps": 1,
+      "all_cold": true,
+      "all_needles_found": true
+    }
+  },
+  "depths": [
+    {
+      "label": "4K",
+      "target_tokens": 4096,
+      "lines": 154,
+      "prompt_tokens_median": 4088,
+      "median_ttft_s": 2.0648,
+      "median_prefill_tps": 1979.8,
+      "all_cold": true,
+      "all_needles_found": true,
+      "runs": [
+        {
+          "prompt_tokens": 4088,
+          "cached_tokens": 0,
+          "completion_tokens": 58,
+          "ttft_s": 2.0614,
+          "prefill_tps": 1983.1,
+          "decode_tps": 92.66,
+          "total_s": 2.677,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "dbc6429743d42a5eca265cf0791f2511a2928d4522b8e76470ccf2aa331b1417",
+          "content_preview": "PRE-4K-20000"
+        },
+        {
+          "prompt_tokens": 4088,
+          "cached_tokens": 0,
+          "completion_tokens": 64,
+          "ttft_s": 2.0648,
+          "prefill_tps": 1979.8,
+          "decode_tps": 125.38,
+          "total_s": 2.567,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "a2387467ab7072519fbc548d46f99532683c6db0e4e3fe8e3dead573bc0cf21b",
+          "content_preview": "PRE-4K-20011"
+        },
+        {
+          "prompt_tokens": 4088,
+          "cached_tokens": 0,
+          "completion_tokens": 155,
+          "ttft_s": 2.069,
+          "prefill_tps": 1975.8,
+          "decode_tps": 108.72,
+          "total_s": 3.486,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "137718a9a2c73b697998faadb9f3a4552a20f2197e775cccde510bad72cb8d50",
+          "content_preview": "PRE-4K-20022"
+        }
+      ]
+    },
+    {
+      "label": "32K",
+      "target_tokens": 32768,
+      "lines": 1290,
+      "prompt_tokens_median": 32774,
+      "median_ttft_s": 14.8459,
+      "median_prefill_tps": 2207.6,
+      "all_cold": true,
+      "all_needles_found": true,
+      "runs": [
+        {
+          "prompt_tokens": 32775,
+          "cached_tokens": 0,
+          "completion_tokens": 45,
+          "ttft_s": 14.7345,
+          "prefill_tps": 2224.4,
+          "decode_tps": 67.12,
+          "total_s": 15.39,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "b96c782bd6a6817d61c21ae8277134907e675845b863e2cdc480641d59ec643d",
+          "content_preview": "PRE-32K-20030"
+        },
+        {
+          "prompt_tokens": 32774,
+          "cached_tokens": 0,
+          "completion_tokens": 45,
+          "ttft_s": 14.8459,
+          "prefill_tps": 2207.6,
+          "decode_tps": 93.31,
+          "total_s": 15.351,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "bb6e12b2ab459aa66792cb855b8b448822e8d49aa468e9df0c75295dcc8adacb",
+          "content_preview": "PRE-32K-20041"
+        },
+        {
+          "prompt_tokens": 32772,
+          "cached_tokens": 0,
+          "completion_tokens": 44,
+          "ttft_s": 14.9255,
+          "prefill_tps": 2195.7,
+          "decode_tps": 93.17,
+          "total_s": 15.42,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "c4185cb56ae2d331fc50b1a6ba79466c072dc5e424520a8ac62c0ff1e775dd9c",
+          "content_preview": "PRE-32K-20052"
+        }
+      ]
+    },
+    {
+      "label": "106K",
+      "target_tokens": 106496,
+      "lines": 4210,
+      "prompt_tokens_median": 106503,
+      "median_ttft_s": 53.1594,
+      "median_prefill_tps": 2003.4,
+      "all_cold": true,
+      "all_needles_found": true,
+      "runs": [
+        {
+          "prompt_tokens": 106502,
+          "cached_tokens": 0,
+          "completion_tokens": 45,
+          "ttft_s": 53.1154,
+          "prefill_tps": 2005.1,
+          "decode_tps": 108.95,
+          "total_s": 53.519,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "e92b1ae7b020f9d5bf2f2fe8c13bd825a19529897bf081d38a24a3958d00fbe8",
+          "content_preview": "PRE-106K-20060"
+        },
+        {
+          "prompt_tokens": 106504,
+          "cached_tokens": 0,
+          "completion_tokens": 45,
+          "ttft_s": 53.2035,
+          "prefill_tps": 2001.8,
+          "decode_tps": 97.9,
+          "total_s": 53.653,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "d6898bcaadfc2177df31dc602c1688fa04d65d9ed8ae72e0b9dced4c18456a43",
+          "content_preview": "PRE-106K-20071"
+        }
+      ]
+    },
+    {
+      "label": "460K",
+      "target_tokens": 459600,
+      "lines": 18193,
+      "prompt_tokens_median": 459573,
+      "median_ttft_s": 341.4578,
+      "median_prefill_tps": 1345.9,
+      "all_cold": true,
+      "all_needles_found": true,
+      "runs": [
+        {
+          "prompt_tokens": 459573,
+          "cached_tokens": 0,
+          "completion_tokens": 45,
+          "ttft_s": 341.4578,
+          "prefill_tps": 1345.9,
+          "decode_tps": 58.7,
+          "total_s": 342.208,
+          "needle_found": true,
+          "needle_in_content": true,
+          "output_sha256": "71ee4787f92efe5edaff834ed2ff296729b2be82ab2fc1818e585c4c0a07836e",
+          "content_preview": "PRE-460K-20080"
+        }
+      ]
+    }
+  ]
+}

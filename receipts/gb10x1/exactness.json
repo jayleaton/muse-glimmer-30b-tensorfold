@@ -1,0 +1,160 @@
+{
+  "release_branch": "fork/muse-glimmer/release-v1",
+  "engine_commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "engine_tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+  "hardware": "gb10x1",
+  "gpu_sku": "NVIDIA GB10",
+  "sm": "sm_121",
+  "arch": "aarch64",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_rev": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "profile": "default",
+  "date": "2026-12-23",
+  "kind": "exactness_and_features",
+  "passed": true,
+  "drafted_vs_plain": {
+    "passed": true,
+    "exact": 4,
+    "total": 4,
+    "prompts": {
+      "code": {
+        "equal": true,
+        "drafted_sha12": "eb630d42bfca",
+        "plain_sha12": "eb630d42bfca",
+        "drafted_wall_s": 2.103,
+        "plain_wall_s": 8.836,
+        "prompt_tokens": 14,
+        "completion_tokens": 128
+      },
+      "prose": {
+        "equal": true,
+        "drafted_sha12": "9dffa0b6ce96",
+        "plain_sha12": "9dffa0b6ce96",
+        "drafted_wall_s": 4.646,
+        "plain_wall_s": 8.806,
+        "prompt_tokens": 8,
+        "completion_tokens": 128
+      },
+      "chat_nothink": {
+        "equal": true,
+        "drafted_sha12": "76a2171c057b",
+        "plain_sha12": "76a2171c057b",
+        "drafted_wall_s": 3.054,
+        "plain_wall_s": 8.869,
+        "prompt_tokens": 170,
+        "completion_tokens": 128
+      },
+      "math_nothink": {
+        "equal": true,
+        "drafted_sha12": "71bc41257ac3",
+        "plain_sha12": "71bc41257ac3",
+        "drafted_wall_s": 2.069,
+        "plain_wall_s": 8.861,
+        "prompt_tokens": 173,
+        "completion_tokens": 128
+      }
+    }
+  },
+  "x16_vs_solo": {
+    "passed": true,
+    "prompts": {
+      "code": {
+        "solo_sha12": "007b77e93b99",
+        "equal": 16,
+        "total": 16,
+        "first_diff_chars": []
+      },
+      "prose": {
+        "solo_sha12": "6dbb7388e226",
+        "equal": 16,
+        "total": 16,
+        "first_diff_chars": []
+      }
+    }
+  },
+  "features": {
+    "vision": {
+      "passed": true,
+      "sha12_run1": "d30278f58e12",
+      "sha12_run2": "d30278f58e12",
+      "repeatable": true,
+      "wall_s": [
+        2.278,
+        1.727
+      ],
+      "preview": "* **Red square** \u2013 top left\n* **Blue square** \u2013 top right\n* **Green oval (ellipse)** \u2013 bottom"
+    },
+    "structured_output": {
+      "passed": true,
+      "wall_s": 1.21,
+      "parsed": {
+        "capital": "Paris",
+        "population_millions": 68.0
+      }
+    },
+    "thinking_off_note": {
+      "observed_behavior": "Muse-Glimmer thinking-off (chat_template_kwargs.enable_thinking=False) emits a brief plan in reasoning_content before content (matching recipe.toml 'thinking-off plans as reasoning').",
+      "standalone_32tok_probe": {
+        "passed": false,
+        "wall_s": 0.442,
+        "content": "",
+        "reasoning_content": "What is 17 * 23? Reply with number only.\n\nWe need output number only. 17*23 = 391.\n\nProbably just"
+      },
+      "verified_end_to_end": {
+        "drafted_vs_plain_chat_nothink_128tok": true,
+        "drafted_vs_plain_math_nothink_128tok": true,
+        "quality_suite_228_prompts_thinking_off": "211/228 passed, 0 unscored",
+        "recipe_gate_gpu_chat_no_think_hash": "058456fbc9be"
+      }
+    }
+  },
+  "two_boot_token_hashes": {
+    "boot1_equals_boot2": true,
+    "release_v1_hashes": {
+      "fibonacci-raw": {
+        "greedy": "6b921cf80960",
+        "sampled": [
+          "41291deaf5dd",
+          "7a0caead8df2",
+          "63b9c2a088f5",
+          "f6020560f968",
+          "a6881580d8f8"
+        ]
+      },
+      "gpu-chat-no-think": {
+        "greedy": "058456fbc9be",
+        "sampled": [
+          "420fdc590b21",
+          "6b45822311eb",
+          "0cf8167b8a85",
+          "8dfafcbf7fde",
+          "85f0b1997b64"
+        ]
+      }
+    },
+    "pre_fold_mg_v6_hashes": {
+      "fibonacci-raw": {
+        "greedy": "dac89b0c81ee",
+        "sampled": [
+          "41291deaf5dd",
+          "7a0caead8df2",
+          "922d6f8ef2ed",
+          "828e694b1d4d",
+          "b446dc7fba65"
+        ]
+      },
+      "gpu-chat-no-think": {
+        "greedy": "fac42072654f",
+        "sampled": [
+          "a04418a5d629",
+          "532765c16c19",
+          "33a13b892ed3",
+          "ece6dd80c9ac",
+          "27365f8f8750"
+        ]
+      }
+    },
+    "diff_note": "Folded release-v1 (ab77e843e7) produces deterministic 2-boot hashes; fibonacci-raw greedy (6b921cf80960) now matches w4a16 full-precision reference."
+  }
+}

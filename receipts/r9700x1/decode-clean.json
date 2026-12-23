@@ -1,0 +1,397 @@
+{
+  "schema": 1,
+  "kind": "decode_clean",
+  "verified_at_utc": "2026-12-23T15:20:00Z",
+  "branch": "fork/muse-glimmer/release-v1",
+  "commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "commit_short": "ab77e843e7",
+  "recipe": "muse-glimmer-nvfp4",
+  "recipe_commit": "e83599a",
+  "kit_commit": "78c01df0ec660a4908b82c3f658a44ddd8cc770b",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "hardware": "r9700x1",
+  "gpu": "1x AMD Radeon AI PRO R9700 (gfx1201, 32 GiB, PCIe, 300W cap)",
+  "profile": "default",
+  "binaries_sha256": {
+    "tensorfold-native": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe",
+    "libtfgrammar.so": "842fb7f41ac3676063e705be75dd958aba550e7714bc55a81943e65f3b38b97f",
+    "tf-hip-kernel-contract": "8cf80381c30d72461ea507cf939d9eb28d1c4843eadc4c10dc7c7519bf01417a"
+  },
+  "summary": {
+    "decode.code.x1": {
+      "decode_tps_median": 177.79,
+      "decode_tps_all": [
+        177.86,
+        177.79,
+        177.71
+      ],
+      "ttft_s_median": 0.114,
+      "tokens_per_chunk_median": 5.953,
+      "token_sha256": "cd0b448c070a2d366bc3dbfedc1930a55db76aead2eaf2b720e6ea2befc718d0"
+    },
+    "decode.chat.x1": {
+      "decode_tps_median": 105.07,
+      "decode_tps_all": [
+        105.18,
+        105.07,
+        105.04
+      ],
+      "ttft_s_median": 0.151,
+      "tokens_per_chunk_median": 3.507,
+      "token_sha256": "114d614efec1be8d63e24c0190f07592d7672223790d9c0f617c723d02a1653c"
+    },
+    "decode.code.x16": {
+      "aggregate_tps": 828.2,
+      "steady_tps": 1057.5,
+      "per_stream_tps": 65.6,
+      "end_to_end_tps": 811.85,
+      "ttft_s_max": 0.45,
+      "alone": {
+        "equal": 32,
+        "unequal": 0,
+        "failed": 0
+      },
+      "serial": {
+        "equal": 1,
+        "unequal": 0,
+        "failed": 0,
+        "accepted": 213,
+        "plain_drafted": 0
+      }
+    },
+    "decode.chat.x16": {
+      "aggregate_tps": 564.4,
+      "steady_tps": 544.4,
+      "per_stream_tps": 35.3,
+      "end_to_end_tps": 445.29,
+      "ttft_s_max": 1.97,
+      "alone": {
+        "equal": 32,
+        "unequal": 0,
+        "failed": 0
+      },
+      "serial": {
+        "equal": 1,
+        "unequal": 0,
+        "failed": 0,
+        "accepted": 183,
+        "plain_drafted": 0
+      }
+    }
+  },
+  "x1_openai": [
+    {
+      "label": "",
+      "prompt": "fibonacci-raw",
+      "temperature": 0.0,
+      "tokens": 256,
+      "thinking": "not applicable",
+      "thinking_off_requested": false,
+      "thinking_switch": true,
+      "thinking_applicable": false,
+      "decode_tps_median": 177.79017112548394,
+      "decode_tps_all": [
+        177.86,
+        177.79,
+        177.71
+      ],
+      "ttft_s_median": 0.11375640900223516,
+      "prompt_ttft_tps_median": 131.861,
+      "prefill_tps_median": 131.861,
+      "itl_mean_ms_median": null,
+      "itl_p50_ms_median": null,
+      "itl_p95_ms_median": null,
+      "tpot_ms_median": null,
+      "chunk_tpot_estimate_ms_median": 5.625,
+      "round_gap_p50_ms_median": 34.237,
+      "round_gap_p95_ms_median": 34.936,
+      "tokens_per_chunk_median": 5.953,
+      "headers_s_median": 0.001,
+      "first_payload_s_median": 0.114,
+      "first_content_s_median": 0.114,
+      "first_reasoning_s_median": null,
+      "first_tool_s_median": null,
+      "first_output_s_median": 0.114,
+      "last_output_s_median": 1.548,
+      "evidence": [
+        {
+          "prompt_tokens": 15,
+          "cached_tokens": 0,
+          "tokens": 256,
+          "cache_state": "cold",
+          "complete": true,
+          "token_sha": "cd0b448c070a",
+          "token_sha256": "cd0b448c070a2d366bc3dbfedc1930a55db76aead2eaf2b720e6ea2befc718d0",
+          "output_sha256": "fe0de1467ea038e112e775612ae22fc97337420c3cabb1d900e052d8b97cfac2",
+          "completion": "truncated",
+          "tool_sha256": null
+        },
+        {
+          "prompt_tokens": 15,
+          "cached_tokens": 0,
+          "tokens": 256,
+          "cache_state": "cold",
+          "complete": true,
+          "token_sha": "cd0b448c070a",
+          "token_sha256": "cd0b448c070a2d366bc3dbfedc1930a55db76aead2eaf2b720e6ea2befc718d0",
+          "output_sha256": "fe0de1467ea038e112e775612ae22fc97337420c3cabb1d900e052d8b97cfac2",
+          "completion": "truncated",
+          "tool_sha256": null
+        },
+        {
+          "prompt_tokens": 15,
+          "cached_tokens": 0,
+          "tokens": 256,
+          "cache_state": "cold",
+          "complete": true,
+          "token_sha": "cd0b448c070a",
+          "token_sha256": "cd0b448c070a2d366bc3dbfedc1930a55db76aead2eaf2b720e6ea2befc718d0",
+          "output_sha256": "fe0de1467ea038e112e775612ae22fc97337420c3cabb1d900e052d8b97cfac2",
+          "completion": "truncated",
+          "tool_sha256": null
+        }
+      ],
+      "sample": "<|eom|><|start|>assistant to=user<|message|>```python\ndef fibonacci(n):\n    \"\"\"Return the nth Fibonacci number (0-indexed).\"\"\"\n    if n < 0:\n        raise Value",
+      "deprecated_keys": {
+        "prefill_tps": "deprecated: same value as prompt_ttft_tps; prompt tokens over client TTFT, not the engine's prefill time",
+        "aggregate_prefill_tps": "deprecated: same value as aggregate_prompt_ttft_tps; prompt tokens over client TTFT, not the engine's prefill time"
+      }
+    },
+    {
+      "label": "",
+      "prompt": "gpu-chat-no-think",
+      "temperature": 0.0,
+      "tokens": 256,
+      "thinking": "not applicable",
+      "thinking_off_requested": false,
+      "thinking_switch": true,
+      "thinking_applicable": false,
+      "decode_tps_median": 105.07173995553768,
+      "decode_tps_all": [
+        105.18,
+        105.07,
+        105.04
+      ],
+      "ttft_s_median": 0.15116388400201686,
+      "prompt_ttft_tps_median": null,
+      "prefill_tps_median": null,
+      "itl_mean_ms_median": null,
+      "itl_p50_ms_median": null,
+      "itl_p95_ms_median": null,
+      "tpot_ms_median": null,
+      "chunk_tpot_estimate_ms_median": 9.517,
+      "round_gap_p50_ms_median": 34.191,
+      "round_gap_p95_ms_median": 35.007,
+      "tokens_per_chunk_median": 3.507,
+      "headers_s_median": 0.001,
+      "first_payload_s_median": 0.001,
+      "first_content_s_median": 1.313,
+      "first_reasoning_s_median": 0.151,
+      "first_tool_s_median": null,
+      "first_output_s_median": 0.151,
+      "last_output_s_median": 2.578,
+      "evidence": [
+        {
+          "prompt_tokens": 170,
+          "cached_tokens": 168,
+          "tokens": 256,
+          "cache_state": "reused",
+          "complete": true,
+          "token_sha": "114d614efec1",
+          "token_sha256": "114d614efec1be8d63e24c0190f07592d7672223790d9c0f617c723d02a1653c",
+          "output_sha256": "3ed16bf77641e70bbbb1424d22f7e75b5b9f5ea86030e16a82a4cdb78bb67736",
+          "completion": "truncated",
+          "tool_sha256": null
+        },
+        {
+          "prompt_tokens": 170,
+          "cached_tokens": 168,
+          "tokens": 256,
+          "cache_state": "reused",
+          "complete": true,
+          "token_sha": "114d614efec1",
+          "token_sha256": "114d614efec1be8d63e24c0190f07592d7672223790d9c0f617c723d02a1653c",
+          "output_sha256": "3ed16bf77641e70bbbb1424d22f7e75b5b9f5ea86030e16a82a4cdb78bb67736",
+          "completion": "truncated",
+          "tool_sha256": null
+        },
+        {
+          "prompt_tokens": 170,
+          "cached_tokens": 168,
+          "tokens": 256,
+          "cache_state": "reused",
+          "complete": true,
+          "token_sha": "114d614efec1",
+          "token_sha256": "114d614efec1be8d63e24c0190f07592d7672223790d9c0f617c723d02a1653c",
+          "output_sha256": "3ed16bf77641e70bbbb1424d22f7e75b5b9f5ea86030e16a82a4cdb78bb67736",
+          "completion": "truncated",
+          "tool_sha256": null
+        }
+      ],
+      "sample": "Matrix multiplication is a perfect job for a GPU because it's made of thousands of independent calculations that all follow the same simple rule.\n\n### How it wo",
+      "deprecated_keys": {
+        "prefill_tps": "deprecated: same value as prompt_ttft_tps; prompt tokens over client TTFT, not the engine's prefill time",
+        "aggregate_prefill_tps": "deprecated: same value as aggregate_prompt_ttft_tps; prompt tokens over client TTFT, not the engine's prefill time"
+      }
+    }
+  ],
+  "x16_concurrent": {
+    "tokens": 256,
+    "mixed": false,
+    "collector_us_per_chunk": 2.92,
+    "cells": [
+      {
+        "prompt": "code",
+        "temperature": 0.0,
+        "thinking": "not applicable",
+        "thinking_off_requested": false,
+        "thinking_switch": true,
+        "thinking_applicable": false,
+        "streams": 16,
+        "failed": 0,
+        "unmeasured": 0,
+        "aggregate_tps": 828.2,
+        "per_stream_tps": 65.6,
+        "ttft_s_max": 0.45,
+        "request": {
+          "ttft_s": 0.339,
+          "decode_tps": 65.635,
+          "prompt_ttft_tps": 44.279,
+          "prefill_tps": 44.279,
+          "itl_mean_ms": null,
+          "itl_p50_ms": null,
+          "itl_p95_ms": null,
+          "tpot_ms": null,
+          "chunk_tpot_estimate_ms": 15.237,
+          "round_gap_p50_ms": 60.274,
+          "round_gap_p95_ms": 97.983,
+          "tokens_per_chunk": 4.176,
+          "headers_s": 0.004,
+          "first_payload_s": 0.339,
+          "first_content_s": 0.339,
+          "first_reasoning_s": null,
+          "first_tool_s": null,
+          "first_output_s": 0.339,
+          "last_output_s": 4.116
+        },
+        "pooled": {
+          "aggregate_prompt_ttft_tps": 615.935,
+          "aggregate_prefill_tps": 615.935,
+          "itl_mean_ms": null,
+          "itl_p50_ms": null,
+          "itl_p95_ms": null,
+          "tpot_ms": null,
+          "chunk_tpot_estimate_ms": 15.094,
+          "round_gap_p50_ms": 59.501,
+          "round_gap_p95_ms": 97.012,
+          "tokens_per_chunk": 4.015
+        },
+        "completions": {
+          "truncated": 32
+        },
+        "timing_valid": true,
+        "end_to_end_tps": 811.8455639161464,
+        "makespan_s": 5.080898595013423,
+        "steady_overlap_s": 3.2937815640034387,
+        "steady_tps": 1057.5,
+        "alone": {
+          "equal": 32,
+          "unequal": 0,
+          "failed": 0
+        },
+        "cache_pairs": {
+          "concurrent_vs_alone": {
+            "cold/cold": 32
+          },
+          "alone_vs_serial": {
+            "cold/cold": 1
+          }
+        },
+        "serial": {
+          "equal": 1,
+          "unequal": 0,
+          "failed": 0,
+          "accepted": 213,
+          "plain_drafted": 0
+        }
+      },
+      {
+        "prompt": "chat",
+        "temperature": 0.0,
+        "thinking": "not applicable",
+        "thinking_off_requested": false,
+        "thinking_switch": true,
+        "thinking_applicable": false,
+        "streams": 16,
+        "failed": 0,
+        "unmeasured": 0,
+        "aggregate_tps": 564.4,
+        "per_stream_tps": 35.3,
+        "ttft_s_max": 1.97,
+        "request": {
+          "ttft_s": 1.968,
+          "decode_tps": 35.296,
+          "prompt_ttft_tps": null,
+          "prefill_tps": null,
+          "itl_mean_ms": null,
+          "itl_p50_ms": null,
+          "itl_p95_ms": null,
+          "tpot_ms": null,
+          "chunk_tpot_estimate_ms": 28.332,
+          "round_gap_p50_ms": 30.042,
+          "round_gap_p95_ms": 45.683,
+          "tokens_per_chunk": 1.148,
+          "headers_s": 0.006,
+          "first_payload_s": 0.006,
+          "first_content_s": 5.616,
+          "first_reasoning_s": 1.968,
+          "first_tool_s": null,
+          "first_output_s": 1.968,
+          "last_output_s": 9.194
+        },
+        "pooled": {
+          "aggregate_prompt_ttft_tps": null,
+          "aggregate_prefill_tps": null,
+          "itl_mean_ms": null,
+          "itl_p50_ms": null,
+          "itl_p95_ms": null,
+          "tpot_ms": null,
+          "chunk_tpot_estimate_ms": 28.334,
+          "round_gap_p50_ms": 30.04,
+          "round_gap_p95_ms": 45.87,
+          "tokens_per_chunk": 1.148
+        },
+        "completions": {
+          "truncated": 32
+        },
+        "timing_valid": true,
+        "end_to_end_tps": 445.2948455709078,
+        "makespan_s": 9.198402015987085,
+        "steady_overlap_s": 7.223452302016085,
+        "steady_tps": 544.4,
+        "alone": {
+          "equal": 32,
+          "unequal": 0,
+          "failed": 0
+        },
+        "cache_pairs": {
+          "concurrent_vs_alone": {
+            "reused/reused": 32
+          },
+          "alone_vs_serial": {
+            "reused/reused": 1
+          }
+        },
+        "serial": {
+          "equal": 1,
+          "unequal": 0,
+          "failed": 0,
+          "accepted": 183,
+          "plain_drafted": 0
+        }
+      }
+    ]
+  }
+}

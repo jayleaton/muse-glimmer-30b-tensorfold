@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "kind": "build_and_hip_contracts",
+  "verified_at_utc": "2026-12-23T13:33:00Z",
+  "branch": "fork/muse-glimmer/release-v1",
+  "commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "commit_short": "ab77e843e7",
+  "recipe": "muse-glimmer-nvfp4",
+  "recipe_commit": "e83599a",
+  "kit_commit": "78c01df0ec660a4908b82c3f658a44ddd8cc770b",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "hardware": "r9700x1",
+  "gpu": "1x AMD Radeon AI PRO R9700 (gfx1201, 32 GiB, PCIe, 300W cap)",
+  "profile": "default",
+  "binaries_sha256": {
+    "tensorfold-native": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe",
+    "libtfgrammar.so": "842fb7f41ac3676063e705be75dd958aba550e7714bc55a81943e65f3b38b97f",
+    "tf-hip-kernel-contract": "8cf80381c30d72461ea507cf939d9eb28d1c4843eadc4c10dc7c7519bf01417a"
+  },
+  "build": {
+    "status": "PASS",
+    "optimize": "ReleaseFast",
+    "hip_arch": "gfx1201",
+    "flags": [
+      "-Dhip=true",
+      "-Dhip-arch=gfx1201",
+      "-Doptimize=ReleaseFast"
+    ],
+    "toolchain": {
+      "zig": "0.17.0",
+      "rocm": "7.17",
+      "hipcc_clang": "AMD clang 24.0.0git",
+      "xgrammar_version": "v0.2.8",
+      "xgrammar_commit": "97787376faee5ed8466cfad57c99855e4ce2f6aa"
+    },
+    "binaries": [
+      {
+        "artifact": "zig-out/native-hip/bin/tensorfold-native",
+        "sha256": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe"
+      },
+      {
+        "artifact": "zig-out/native-hip/lib/libtfgrammar.so",
+        "sha256": "842fb7f41ac3676063e705be75dd958aba550e7714bc55a81943e65f3b38b97f"
+      },
+      {
+        "artifact": "zig-out/bin/tf-hip-kernel-contract",
+        "sha256": "8cf80381c30d72461ea507cf939d9eb28d1c4843eadc4c10dc7c7519bf01417a"
+      }
+    ]
+  },
+  "hip_kernel_contract_limits": {
+    "status": "PASS_WITH_STALE_RECORDS",
+    "pass": 1269,
+    "fail_total": 739,
+    "fail_record_stale": 739,
+    "fail_real_violations": 0,
+    "scratch_spills_muse_glimmer": 0,
+    "gfx1201_muse_glimmer_groups": {
+      "Muse Glimmer": {
+        "total": 11,
+        "pass": 10,
+        "fail_record_stale": 1,
+        "fail_real": 0,
+        "stale_kernel": "tf_mg_post_add_rms (122 VGPRs, 28 SGPRs, 32 LDS, 0 scratch, bound 256, wave32)"
+      },
+      "muse_glimmer_vision": {
+        "total": 13,
+        "pass": 13,
+        "fail_record_stale": 0,
+        "fail_real": 0
+      },
+      "mg_attention": {
+        "total": 14,
+        "pass": 14,
+        "fail_record_stale": 0,
+        "fail_real": 0
+      },
+      "mg_prefill": {
+        "total": 7,
+        "pass": 7,
+        "fail_record_stale": 0,
+        "fail_real": 0
+      }
+    },
+    "note": "All 739 limit check failures across all arches are compiler-version (record stale) register-count shifts under ROCm 7.17 / AMD clang 24.0.0git vs the committed hip_records table; 0 real hardware/occupancy/LDS/scratch violations."
+  },
+  "hip_kernel_contracts_live_gfx1201": {
+    "status": "PASS",
+    "total_kernels_passed_gates_1_to_4": 71,
+    "total_kernels_failed": 0,
+    "total_controls_red_as_planted": 37,
+    "total_controls_missed": 0,
+    "groups": [
+      {
+        "group": "muse_glimmer",
+        "mode": "full",
+        "kernels_pass": 11,
+        "kernels_fail": 0,
+        "controls_red": 3,
+        "controls_missed": 0,
+        "limit_problems": 1,
+        "limit_problems_note": "1 live-record SGPR-stale flag on tf_mg_post_add_rms (256 <= 256 threads, 122 VGPRs, 32 LDS, 0 scratch)",
+        "gates_ms": 4506,
+        "limits_ms": 16
+      },
+      {
+        "group": "muse_glimmer_vision",
+        "mode": "full",
+        "kernels_pass": 14,
+        "kernels_fail": 0,
+        "controls_red": 3,
+        "controls_missed": 0,
+        "limit_problems": 0,
+        "gates_ms": 6803,
+        "limits_ms": 12
+      },
+      {
+        "group": "mg_attention",
+        "mode": "full",
+        "kernels_pass": 24,
+        "kernels_fail": 0,
+        "controls_red": 19,
+        "controls_missed": 0,
+        "limit_problems": 0,
+        "gates_ms": 40565,
+        "limits_ms": 19
+      },
+      {
+        "group": "mg_prefill",
+        "mode": "full",
+        "kernels_pass": 22,
+        "kernels_fail": 0,
+        "controls_red": 12,
+        "controls_missed": 0,
+        "limit_problems": 0,
+        "gates_ms": 28986,
+        "limits_ms": 8
+      }
+    ]
+  },
+  "nvfp4_fp8_wmma_gpu_tests": {
+    "status": "PASS",
+    "passed": 11,
+    "total": 11,
+    "highlights": [
+      "NVFP4: format reference at rows 1, 3, 5 (worst |got - want| <= 0.003 of derived bound)",
+      "NVFP4: batch invariance (row bits identical alone vs round of 17)",
+      "NVFP4 WMMA: r48 and r64 match r16 bit-for-bit across f32, bf16, grouped and swiglu",
+      "NVFP4 FP8 WMMA: f16 through f256 match exact BF16 and are bit-for-bit batch-invariant across M=1,16,32,48,64,96,128,240,272 (f32 rel_rms 0.0327..0.0351, swiglu rel_rms 0.0498..0.0542, all bit-exact vs M=1)",
+      "embedRows ModelOpt NVFP4 dequantization exact"
+    ]
+  }
+}

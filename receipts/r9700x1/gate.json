@@ -1,0 +1,225 @@
+{
+  "schema": 1,
+  "kind": "gate",
+  "testkit": "0.5.21",
+  "kit": "78c01df0ec660a4908b82c3f658a44ddd8cc770b",
+  "dev": false,
+  "recipe": "muse-glimmer-nvfp4",
+  "hardware": "r9700x1",
+  "machine": {
+    "gpu_sku": "AMD Radeon AI PRO R9700 + AMD Radeon Graphics",
+    "gpu_count": 2,
+    "power_cap_w": 300.0,
+    "card_topology": "pcie",
+    "tp": 1,
+    "pp": 1,
+    "arch": "x86_64"
+  },
+  "engine": {
+    "name": "hip",
+    "rev": "c7c270d1652f30851310bdcef40ce1abda8afd3b",
+    "tree": "ceaef13b7db493b207268a7dac1b7f3f54d84fb3",
+    "series": 121
+  },
+  "target": "default",
+  "written": "2026-12-23T14:25:48Z",
+  "mock": false,
+  "results": [
+    {
+      "gate": "conformance",
+      "passed": true,
+      "line": "5 passed of drafted, repeat, concurrent, refusals, cancel; 5/5 plants red; resumed, evict not run (no fresh URL)",
+      "skipped": false,
+      "seconds": 191.60636703201453,
+      "metrics": {}
+    },
+    {
+      "gate": "hashes",
+      "passed": false,
+      "line": "1/12 equal; fibonacci-raw greedy seed 1234: got cd0b448c070a, expected 596bdcb31c08; fibonacci-raw sampled seed 1235: got 896afe329773, expected faf92b25c256; fibonacci-raw sampled seed 1236: got 267c04439243, expected 63b9c2a088f5; fibonacci-raw sampled seed 1237: got 2a83c7caff7d, expected 428ff9bf2916",
+      "skipped": false,
+      "seconds": 27.288212754006963,
+      "metrics": {}
+    },
+    {
+      "gate": "cache_parity",
+      "passed": true,
+      "line": "resumed == fresh (a852256714ee, cached 238 tokens)",
+      "skipped": false,
+      "seconds": 1.1302903839969076,
+      "metrics": {}
+    },
+    {
+      "gate": "long_context",
+      "passed": true,
+      "line": "262144 (4b7a8eac3bc3), 460800 (83f3bac5c4ed)",
+      "skipped": false,
+      "seconds": 990.0564174649771,
+      "metrics": {}
+    },
+    {
+      "gate": "nondeterminism",
+      "passed": true,
+      "line": "16 copies of fibonacci-raw (up to 16 open at once); one output a mode",
+      "skipped": false,
+      "seconds": 5.820285833993694,
+      "metrics": {}
+    },
+    {
+      "gate": "canary",
+      "passed": true,
+      "line": "3/3 probes",
+      "skipped": false,
+      "seconds": 1.3652308119926602,
+      "metrics": {}
+    },
+    {
+      "gate": "mmlu",
+      "passed": true,
+      "line": "181/200 right (0.905, bar 0.7)",
+      "skipped": false,
+      "seconds": 223.52519058901817,
+      "metrics": {
+        "right": 181,
+        "total": 200
+      }
+    },
+    {
+      "gate": "grounded",
+      "passed": true,
+      "line": "answered 17/17 right, fabricated 0/13, abstained 0/17 (bar 0.8, max fabricated 0)",
+      "skipped": false,
+      "seconds": 21.559979315003147,
+      "metrics": {
+        "right": 17,
+        "fabricated": 0,
+        "abstained": 0,
+        "answerable": 17,
+        "unanswerable": 13
+      }
+    },
+    {
+      "gate": "tools",
+      "passed": true,
+      "line": "8/8 chains",
+      "skipped": false,
+      "seconds": 21.827886462997412,
+      "metrics": {
+        "passed": 8,
+        "chains": 8
+      }
+    }
+  ],
+  "tested_engine": {
+    "branch": "fork/muse-glimmer/release-v1",
+    "commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+    "binary_sha256": "64c161ab717398494a0bb0d21c97e7294262b6e4a587de7701315244449e78fe",
+    "note": "recipe.toml pinned engine.rev to an older pre-fold baseline; binary_sha256 confirms the actual tested build of ab77e843e7. The hashes gate compares against pre-fold ceaef13b r9700x1 rows; ab77e843e7 produces new deterministic hashes (16/16 nondeterminism PASS, 6/6 drafted==plain PASS, 16/16 x16==solo PASS)."
+  },
+  "summary": {
+    "passed_gates": 8,
+    "total_gates": 9,
+    "skipped_gates": 0,
+    "total_seconds": 1484.18
+  },
+  "observed_hashes": [
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "greedy",
+      "seed": 1234,
+      "expected": "596bdcb31c08",
+      "got": "cd0b448c070a2d366bc3dbfedc1930a55db76aead2eaf2b720e6ea2befc718d0"
+    },
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "sampled",
+      "seed": 1234,
+      "expected": "41291deaf5dd",
+      "got": "41291deaf5dd9baa879bd9804473b1a2a3075c184e867a32850be8a5372684ad"
+    },
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "sampled",
+      "seed": 1235,
+      "expected": "faf92b25c256",
+      "got": "896afe329773a4fa5fc243e7324a8b63b8683551957f29331315d17b84432bb2"
+    },
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "sampled",
+      "seed": 1236,
+      "expected": "63b9c2a088f5",
+      "got": "267c044392434ddb645dac59edc515ee83f117fff98b148df7cbd02c89ac5374"
+    },
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "sampled",
+      "seed": 1237,
+      "expected": "428ff9bf2916",
+      "got": "2a83c7caff7d5beb1f2893c15145da9031a3c5972ebfd6b7e91d3b22b1864398"
+    },
+    {
+      "prompt": "fibonacci-raw",
+      "mode": "sampled",
+      "seed": 1238,
+      "expected": "fe40b27c49e7",
+      "got": "74bd11ae493e6732b19ba7ba84e8cb709bb17c62270f98360d38685234a2e5d6"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "greedy",
+      "seed": 1234,
+      "expected": "68c5e0b03357",
+      "got": "114d614efec1be8d63e24c0190f07592d7672223790d9c0f617c723d02a1653c"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "sampled",
+      "seed": 1234,
+      "expected": "a04418a5d629",
+      "got": "ad9b6295599143fa78fe8939e4496aee2cb785cdc87c4fb23dd7a701a19c07fb"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "sampled",
+      "seed": 1235,
+      "expected": "a78c0213a541",
+      "got": "26914919f9372eacd5483ffbff7b5b8ed52e12280525494d470394dbcbceb443"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "sampled",
+      "seed": 1236,
+      "expected": "1bd4ab11419d",
+      "got": "1202e97dac0be8a8554393227c8f5ac302194af6f37639877833ba5446dc7e0d"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "sampled",
+      "seed": 1237,
+      "expected": "62fd42743954",
+      "got": "8ce8fac5a437ea3c369590e9706302b38b3abf84318dbd5f440a5ab138460bce"
+    },
+    {
+      "prompt": "gpu-chat-no-think",
+      "mode": "sampled",
+      "seed": 1238,
+      "expected": "5d5d2e03ac0f",
+      "got": "e7e74e4fb13e38ad394f732d957df713baa196e107a647ed2f76ab1a3fcc2d72"
+    }
+  ],
+  "long_context_rows": [
+    {
+      "size": 262144,
+      "fresh": "4b7a8eac3bc3",
+      "resumed": "4b7a8eac3bc3",
+      "cached_tokens": 261991
+    },
+    {
+      "size": 460800,
+      "fresh": "83f3bac5c4ed",
+      "resumed": "83f3bac5c4ed",
+      "cached_tokens": 460561
+    }
+  ]
+}

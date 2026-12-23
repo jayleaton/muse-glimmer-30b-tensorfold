@@ -32,4 +32,4 @@ scrub:
 	scripts/check-public.sh
 
 lines:
-	python3 $(KIT_DIR)/scripts/max_lines.py $(MAX_LINES) ':(exclude)*.patch'
+	python3 $(KIT_DIR)/scripts/max_lines.py $(MAX_LINES) ':(exclude)*.patch' ':(exclude)receipts/*.json'

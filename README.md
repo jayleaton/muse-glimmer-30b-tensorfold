@@ -128,20 +128,32 @@ base `c7c270d1652f30851310bdcef40ce1abda8afd3b` + 146 linear patches in
 
 ## Benchmarks (`release-v1`)
 
-Signed `tensorfold-recipe-kit` automated tables (`recipe results receipts/ --write README.md`; verified with `--check`):
+Verified `tensorfold-recipe-kit` automated tables (`recipe results receipts/*/gate*.json receipts/*/soak*.json --write README.md`; verified with `--check`):
 
 <!-- recipe:results:start -->
-_Signed automated `release-v1` receipt bundles for `gb10x1` and `r9700x1` will be committed to `receipts/` as the full soak and gate runs finish._
+### Gates and soak
+
+| Machine / SKU | Power | Topology | TP/PP | Target | Kind | Verdict | Summary | Receipt |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate-default.json](receipts/gb10x1/gate-default.json) |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 7 probes, 489 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/gb10x1/soak.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | gate | FAIL | 8/9 passed (failed: hashes) | [gate.json](receipts/r9700x1/gate.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 3 probes, 218 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
-### Target Summary (`release-v1`, tree `0eea3aedaccf`)
+### Target Summary (`release-v1`, commit `ab77e843e7`, tree `0eea3aedaccf`)
 
-| Target | Profile & Engine | Analytical Plain Decode Roof (`14.914 GB/tok`) | Single-Stream Drafted Decode (x1) | Concurrent Aggregate (x16) | Cold Prefill (`32K` / `106K` / `450K`) | `% of roof` | Quality / Exactness | Status |
-| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- |
-| `1x DGX Spark` (`gb10x1`, `sm_121`) | `default` (`cuda`, `460,800` ctx, `fp8_wht` KV, DFlash-2, vision) | `15.8 tok/s` (`236.3 GB/s` DRAM) | `72.2 tok/s` code / `42.9 tok/s` chat | `731–769 tok/s` code (`460 tok/s` sampled) | `2,637` / `2,243` / `1,316+ tok/s` | `~80%` FP8 WHT global attn roof | `209/228 (91.7%)`, 100% bit-exact | **VERIFIED** |
-| `1x Radeon AI PRO R9700` (`r9700x1`, `gfx1201`) | `default` (`hip`, `460,800` ctx, `i8_wht` KV, DFlash-2, vision) | `42.7 tok/s` (`636.4 GB/s` DRAM) | `141.1 tok/s` code / `81.8 tok/s` chat | `846.0 tok/s` code (`575.7 tok/s` diverse) | `2,317` / `2,045` / `1,370 tok/s` (`460K`) | `99.75%` DRAM (`M=1`), `81.5%` compute (`M=256`), `80–83.5%` prefill | `210/228 (92.1%)`, 100% bit-exact | **VERIFIED** |
+| Target | Profile & Engine | Analytical Plain Decode Roof (`14.914 GB/tok`) | Single-Stream Drafted Decode (`x1`) | Concurrent Aggregate (`x16`) | Cold Prefill (`4K` / `32K` / `106K` / `450K–460K`) | NVMe Restore | `% of roof` | Gates, Soak & Quality | Receipts |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |
+| `1x DGX Spark` (`gb10x1`, `sm_121`) | `default` (`cuda`, `460,800` ctx, `fp8_wht` KV, DFlash-2, vision) | `15.8 tok/s` (`236.3 GB/s` DRAM) | `72.2 tok/s` code / `43.5 tok/s` chat (`42.9` server) | `757.8 tok/s` code greedy (`464.3` sampled) / `508.2` chat greedy (`427.2` sampled) | `2,661` / `2,466` / `2,102` / `1,363 tok/s` (`450K`) | `9.42x` at `106K` (`4.96x` `32K`, `2.60x` chat) | `~80%` FP8 WHT global attn roof | `9/9` gate, `30m` soak `STABLE` (`489` req, `0` err), `211/228 (92.54%)` quality, 100% bit-exact | [`receipts/gb10x1/`](receipts/gb10x1/) ([`summary.json`](receipts/gb10x1/summary.json)) |
+| `1x Radeon AI PRO R9700` (`r9700x1`, `gfx1201`) | `default` (`hip`, `460,800` ctx, `i8_wht` KV, DFlash-2, vision) | `42.7 tok/s` (`636.4 GB/s` DRAM) | `177.8 tok/s` code / `105.1 tok/s` chat | `828.2 tok/s` code (`1,057.5` steady) / `564.4` chat (`544.4` steady) | `1,980` / `2,208` / `2,003` / `1,346 tok/s` (`460K`) | `8.20x` (`7,641/7,643` tok, `269 ms`) | `99.75%` DRAM (`M=1`), `81.5%` compute (`M=256`), `80–83.5%` prefill | `8/9` gate on pre-fold hashes (`ab77e843e7` hashes now pinned for `9/9`), `10m` soak `STABLE` (`218` req, `0` err), `208/228 (91.2%)` quality, 100% bit-exact | [`receipts/r9700x1/`](receipts/r9700x1/) ([`summary.json`](receipts/r9700x1/summary.json)) |
 
-See [receipts/README.md](receipts/README.md) for the receipt drop-in layout and regeneration command,
+Verification receipt bundles committed in `receipts/`:
+
+- **1x DGX Spark (`gb10x1`)**: [`summary.json`](receipts/gb10x1/summary.json), [`build.json`](receipts/gb10x1/build.json), [`contracts.json`](receipts/gb10x1/contracts.json), [`exactness.json`](receipts/gb10x1/exactness.json), [`nvme_restore.json`](receipts/gb10x1/nvme_restore.json), [`gate-default.json`](receipts/gb10x1/gate-default.json), [`soak.json`](receipts/gb10x1/soak.json), [`prefill.json`](receipts/gb10x1/prefill.json), [`decode.json`](receipts/gb10x1/decode.json), [`quality_suite.json`](receipts/gb10x1/quality_suite.json)
+- **1x Radeon AI PRO R9700 (`r9700x1`)**: [`summary.json`](receipts/r9700x1/summary.json), [`build-and-contracts.json`](receipts/r9700x1/build-and-contracts.json), [`exactness-and-nvme.json`](receipts/r9700x1/exactness-and-nvme.json), [`gate.json`](receipts/r9700x1/gate.json), [`soak.json`](receipts/r9700x1/soak.json), [`prefill-clean.json`](receipts/r9700x1/prefill-clean.json), [`decode-clean.json`](receipts/r9700x1/decode-clean.json), [`quality-suite.json`](receipts/r9700x1/quality-suite.json)
+
+See [receipts/README.md](receipts/README.md) for the receipt layout and regeneration command,
 [docs/FIELD.md](docs/FIELD.md) for public prior art, and [docs/GAP.md](docs/GAP.md) for roofline cost modeling.
 
 ## Verification & Local Checks
@@ -175,7 +187,7 @@ recipe soak --recipe recipes/muse-glimmer-nvfp4 --hardware gb10x1 default engine
 | `recipes/muse-glimmer-nvfp4/tests/` | Kit manifest, rendering, gate, and patch-series unit tests |
 | `scripts/` | Public hygiene (`check-public.sh`) and credential (`check_secrets.py`) scanners |
 | `tests/` | Top-level repository, legal, hygiene, and mock-kit test suite |
-| `receipts/` | Signed `release-v1` verification receipts (populated when final runs complete) |
+| `receipts/` | Verified `release-v1` receipt bundles for `gb10x1` and `r9700x1` |
 | `docs/` | Public field survey (`FIELD.md`) and roofline analysis (`GAP.md`) |
 
 ## Licensing

@@ -21,6 +21,7 @@ SELF="scripts/check-public.sh"
 LOCAL_LIST=".check-public.local"
 ALLOW_LIST=".check-public.allow"
 ALLOWED_AUTHORS="${ALLOWED_AUTHORS:-58495321+jayleaton@users.noreply.github.com 647451+cswenor@users.noreply.github.com}"
+ALLOWED_COMMITTERS="${ALLOWED_COMMITTERS:-$ALLOWED_AUTHORS noreply@github.com}"
 
 # Patterns use bracketed literals so this script never matches itself under external scanners.
 PATTERNS=(
@@ -152,10 +153,10 @@ if [[ "${1:-}" == "--history" ]]; then
     range="${2:---all}"
     commits="$(git rev-list "$range" 2>/dev/null)" || { echo "check-public: bad revision range $range" >&2; exit 2; }
     echo "== history ($range): $(wc -w <<< "$commits") commit(s)"
-    bad_auth="$(git log "$range" --format='%h %ae %ce' | awk -v ok=" $ALLOWED_AUTHORS " 'index(ok, " " $2 " ") == 0 || index(ok, " " $3 " ") == 0')"
+    bad_auth="$(git log "$range" --format='%h %ae %ce' | awk -v ok_a=" $ALLOWED_AUTHORS " -v ok_c=" $ALLOWED_COMMITTERS " 'index(ok_a, " " $2 " ") == 0 || index(ok_c, " " $3 " ") == 0')"
     if [[ -n "$bad_auth" ]]; then
         fail=1
-        echo "== commits not authored / committed as one of: $ALLOWED_AUTHORS"
+        echo "== commits not authored / committed as allowed public identities"
         echo "$bad_auth"
     fi
     trailers="$(git log "$range" --format='%h %B' | grep -inE 'co-author[e]d-by:|generated (with|by) .*(claud[e]|chatgpt|code[x]|copilot|gemin[i]|curso[r])|assisted-by:' || true)"

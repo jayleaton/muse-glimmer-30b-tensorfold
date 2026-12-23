@@ -1,0 +1,93 @@
+{
+  "release_branch": "fork/muse-glimmer/release-v1",
+  "engine_commit": "ab77e843e7404ef6f59c358352a4a35f5aabb6ca",
+  "engine_tree": "0eea3aedaccf9455678222b5c932bb77f5c40354",
+  "hardware": "gb10x1",
+  "gpu_sku": "NVIDIA GB10",
+  "sm": "sm_121",
+  "arch": "aarch64",
+  "model": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "model_rev": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "drafter": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+  "profile": "default",
+  "date": "2026-12-23",
+  "kind": "cuda_kernel_contracts",
+  "passed": true,
+  "suites": {
+    "muse_glimmer_kv8": {
+      "passed": true,
+      "rc": 0,
+      "kernels_passed": 8,
+      "kernels_total": 8,
+      "controls_red": 8,
+      "controls_total": 8,
+      "limit_problems": 0,
+      "gates_ms": 26463,
+      "limits_ms": 1
+    },
+    "muse_glimmer": {
+      "passed": true,
+      "rc": 0,
+      "kernels_passed": 40,
+      "kernels_total": 40,
+      "controls_red": 33,
+      "controls_total": 33,
+      "limit_problems": 0,
+      "gates_ms": 657477,
+      "limits_ms": 26
+    },
+    "muse_glimmer_w4a4": {
+      "passed": true,
+      "rc": 0,
+      "kernels_passed": 1,
+      "kernels_total": 1,
+      "controls_red": 1,
+      "controls_total": 1,
+      "limit_problems": 0,
+      "gates_ms": 1720,
+      "limits_ms": 10
+    },
+    "tree_round": {
+      "passed": true,
+      "rc": 0,
+      "kernels_passed": 6,
+      "kernels_total": 6,
+      "controls_red": 0,
+      "controls_total": 0,
+      "limit_problems": 0,
+      "gates_ms": 1323,
+      "limits_ms": 0
+    },
+    "tree_round_standalone": {
+      "passed": true,
+      "rc": 0,
+      "checks_passed": 5,
+      "checks_total": 5,
+      "notes": "argmax 168 rows, 4096 batched trees, 64 solo==batched, changed-pick caught, commit keep/gather/heads"
+    },
+    "tf_mg_draft": {
+      "passed": true,
+      "rc": 0,
+      "kernels_passed": 2,
+      "kernels_total": 2,
+      "controls_red": 3,
+      "controls_total": 3,
+      "limit_problems": 0,
+      "gates_ms": 18883,
+      "limits_ms": 0
+    },
+    "kernel_contract_limits_sm121": {
+      "passed_sm121": true,
+      "process_rc": 1,
+      "sm121_pass": 2814,
+      "sm121_fail": 0,
+      "sm121_missed": 0,
+      "controls_red": 2,
+      "controls_total": 2,
+      "muse_glimmer_and_tree_round_stale": 0,
+      "non_sm121_missing_images": 8056,
+      "unrelated_family_sm121_stale": 214,
+      "note": "Build used -Dsm=121; process rc=1 was solely due to missing sm_80/86/89/120 fatbins (8056 lines) plus 214 stale sm_121 records in unrelated model families (0 stale in muse_glimmer* or tree_round)."
+    }
+  }
+}
