@@ -4,7 +4,7 @@ RECIPE ?= recipes/muse-glimmer-nvfp4
 PYTHONPATH_KIT := $(KIT_DIR)/kit:$(KIT_DIR)/testkit/src
 RUFF ?= uvx ruff@0.17.6
 MAX_LINES := 600
-SHELL_SCRIPTS := scripts/check-public.sh $(RECIPE)/bench/run_coding_acceptance.sh
+SHELL_SCRIPTS := run.sh fetch.sh setup.sh scripts/check-public.sh $(RECIPE)/bench/run_coding_acceptance.sh
 
 .PHONY: check recipe-check test pytest lint shell scrub lines
 

@@ -1,4 +1,5 @@
 .recipe/
+.run/
 .check-public.local
 .pytest_cache/
 .ruff_cache/
