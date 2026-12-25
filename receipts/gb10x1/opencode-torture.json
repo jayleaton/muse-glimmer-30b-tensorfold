@@ -1,0 +1,330 @@
+{
+  "schema": 1,
+  "kind": "opencode_cache_vision_torture",
+  "hardware": "gb10x1",
+  "engine_tree": "05f5c7163d7abebfc2f2e3addbdb4168c531fa81",
+  "engine_commit": "fe8ac543d3baa79e9c943d96d92d98f8cb6a9692",
+  "model": "muse-glimmer",
+  "verdict": "PASS",
+  "live_duration_s": 166.226,
+  "cold_restart_nvme_duration_s": 8.906,
+  "suites": {
+    "agentic_6turn_loop": {
+      "passed": true,
+      "duration_s": 11.359,
+      "turns_completed": 6,
+      "turns": [
+        {
+          "step": "turn1_read",
+          "ok": true,
+          "finish_reason": "tool_calls",
+          "prompt_tokens": 8996,
+          "completion_tokens": 83,
+          "ttft_s": 3.7812,
+          "n_tools": 1
+        },
+        {
+          "step": "turn2_grep",
+          "ok": true,
+          "finish_reason": "tool_calls",
+          "prompt_tokens": 9162,
+          "completion_tokens": 96,
+          "ttft_s": 0.3402,
+          "n_tools": 1
+        },
+        {
+          "step": "turn3_parallel",
+          "ok": true,
+          "finish_reason": "tool_calls",
+          "prompt_tokens": 9322,
+          "completion_tokens": 131,
+          "ttft_s": 0.3434,
+          "n_tools": 2
+        },
+        {
+          "step": "turn4_edit",
+          "ok": true,
+          "finish_reason": "tool_calls",
+          "prompt_tokens": 9572,
+          "completion_tokens": 121,
+          "ttft_s": 0.3568,
+          "n_tools": 1
+        },
+        {
+          "step": "turn5_test",
+          "ok": true,
+          "finish_reason": "tool_calls",
+          "prompt_tokens": 9735,
+          "completion_tokens": 74,
+          "ttft_s": 0.3461,
+          "n_tools": 1
+        },
+        {
+          "step": "turn6_final",
+          "ok": true,
+          "finish_reason": "stop",
+          "prompt_tokens": 9885,
+          "completion_tokens": 121,
+          "ttft_s": 0.3466,
+          "n_tools": 0
+        }
+      ],
+      "failures": []
+    },
+    "thinking_and_xgrammar": {
+      "passed": true,
+      "duration_s": 6.851,
+      "thinking_math_ok": true,
+      "thinking_tool_ok": true,
+      "xgrammar_json_ok": true,
+      "tool_choice_required_ok": true,
+      "tool_choice_named_ok": true,
+      "failures": []
+    },
+    "concurrent_opencode_4way": {
+      "passed": true,
+      "duration_s": 11.565,
+      "sessions": 4,
+      "sessions_ok": 4,
+      "details": [
+        {
+          "ok": true,
+          "marker_found": true,
+          "tool_code_found": true,
+          "leaked_other_markers": [],
+          "t1_ttft_s": 2.0033,
+          "t2_ttft_s": 1.2098,
+          "error": null
+        },
+        {
+          "ok": true,
+          "marker_found": true,
+          "tool_code_found": true,
+          "leaked_other_markers": [],
+          "t1_ttft_s": 6.4323,
+          "t2_ttft_s": 0.6664,
+          "error": null
+        },
+        {
+          "ok": true,
+          "marker_found": true,
+          "tool_code_found": true,
+          "leaked_other_markers": [],
+          "t1_ttft_s": 8.0926,
+          "t2_ttft_s": 0.5016,
+          "error": null
+        },
+        {
+          "ok": true,
+          "marker_found": true,
+          "tool_code_found": true,
+          "leaked_other_markers": [],
+          "t1_ttft_s": 9.7831,
+          "t2_ttft_s": 0.502,
+          "error": null
+        }
+      ],
+      "failures": []
+    },
+    "prompt_cache_live": {
+      "passed": true,
+      "duration_s": 104.28,
+      "ram_hit": {
+        "cold_ttft_s": 6.5873,
+        "warm_ttft_s": 0.2151,
+        "prompt_tokens": 20064,
+        "speedup": 30.62,
+        "sha_match": true
+      },
+      "divergence": {
+        "a_ttft_s": 6.8376,
+        "b_ttft_s": 2.7224,
+        "a_ok": true,
+        "b_ok": true
+      },
+      "eviction_replay": {
+        "first_ttft_s": 8.5617,
+        "replay_ttft_s": 0.2153,
+        "sha_match": true
+      },
+      "concurrent_6way": [
+        {
+          "label": "shared_0",
+          "ok": true,
+          "ttft_s": 10.9719,
+          "prompt_tokens": 16082,
+          "error": null
+        },
+        {
+          "label": "shared_1",
+          "ok": true,
+          "ttft_s": 8.2913,
+          "prompt_tokens": 16082,
+          "error": null
+        },
+        {
+          "label": "shared_2",
+          "ok": true,
+          "ttft_s": 5.2632,
+          "prompt_tokens": 16082,
+          "error": null
+        },
+        {
+          "label": "unique_0",
+          "ok": true,
+          "ttft_s": 20.2056,
+          "prompt_tokens": 16408,
+          "error": null
+        },
+        {
+          "label": "unique_1",
+          "ok": true,
+          "ttft_s": 28.6583,
+          "prompt_tokens": 16408,
+          "error": null
+        },
+        {
+          "label": "unique_2",
+          "ok": true,
+          "ttft_s": 24.3813,
+          "prompt_tokens": 16408,
+          "error": null
+        }
+      ],
+      "failures": []
+    },
+    "vision_torture": {
+      "passed": true,
+      "duration_s": 32.171,
+      "repeat_5x": {
+        "count": 5,
+        "unique_shas": 1,
+        "ttfts_s": [
+          0.638,
+          0.1656,
+          0.1667,
+          0.167,
+          0.1689
+        ],
+        "sample": "There is a red square, a blue square, and a green oval."
+      },
+      "distinct_images": {
+        "red_box": {
+          "ok": true,
+          "ttft_s": 0.2683,
+          "prompt_tokens": 185,
+          "snippet": "The main color is red, forming a solid square."
+        },
+        "blue_yellow_stripes": {
+          "ok": true,
+          "ttft_s": 0.2929,
+          "prompt_tokens": 219,
+          "snippet": "The image features alternating vertical blue and yellow stripes."
+        },
+        "green_checker": {
+          "ok": true,
+          "ttft_s": 0.2742,
+          "prompt_tokens": 205,
+          "snippet": "The image shows a green and black checkerboard pattern."
+        }
+      },
+      "two_image_turn_ok": true,
+      "mixed_image_tool_multiturn_ok": true,
+      "concurrent_vision_and_text": [
+        {
+          "kind": "vision_red",
+          "ok": true,
+          "ttft_s": 0.5329,
+          "snippet": "red"
+        },
+        {
+          "kind": "vision_green",
+          "ok": true,
+          "ttft_s": 0.5331,
+          "snippet": "Green"
+        },
+        {
+          "kind": "text_4k",
+          "ok": true,
+          "ttft_s": 3.417,
+          "snippet": "MIX-TEXT-6621"
+        },
+        {
+          "kind": "text_tool",
+          "ok": true,
+          "ttft_s": 2.4702,
+          "n_tools": 1
+        }
+      ],
+      "vision_prompt_cache": {
+        "first_ttft_s": 1.3594,
+        "second_ttft_s": 0.1871,
+        "followup_ok": true
+      },
+      "failures": []
+    }
+  },
+  "opencode_cli_probe": {
+    "cli_version": "1.18.31",
+    "ran": true,
+    "passed": true,
+    "tool_events": 2,
+    "file_created": true,
+    "content": "OPENCODE-SPARK-V2-OK"
+  },
+  "cold_restart_nvme_restore": {
+    "passed": true,
+    "cases": [
+      {
+        "name": "text_10k_coding",
+        "ok": true,
+        "prompt_tokens": 21633,
+        "pre_ttft_s": 6.7634,
+        "post_ttft_s": 2.6023,
+        "speedup": 2.6,
+        "parity_exact": true
+      },
+      {
+        "name": "tool_8k_agentic",
+        "ok": true,
+        "prompt_tokens": 18157,
+        "pre_ttft_s": 5.8364,
+        "post_ttft_s": 2.2121,
+        "speedup": 2.64,
+        "parity_exact": true
+      },
+      {
+        "name": "vision_plus_text_2k",
+        "ok": true,
+        "prompt_tokens": 4507,
+        "pre_ttft_s": 2.0161,
+        "post_ttft_s": 1.9436,
+        "speedup": 1.04,
+        "parity_exact": true
+      }
+    ],
+    "metrics_cache_lines": [
+      "tensorfold:prompt_tokens_total 44297",
+      "tensorfold:prompt_cache_states 4",
+      "tensorfold:prompt_cache_bytes 969047040",
+      "tensorfold:prompt_tokens_cached_total 39935",
+      "tensorfold:prompt_cache_lookups_total{reason=\"none\"} 2",
+      "tensorfold:prompt_cache_lookups_total{reason=\"cold\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"too_short\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"bypass\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"prompt_changed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"reply_changed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"image_changed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"frame_changed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"rows_changed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"ends_inside\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"off_grid\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"between_marks\"} 1",
+      "tensorfold:prompt_cache_lookups_total{reason=\"evicted\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"shed\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"expired\"} 0",
+      "tensorfold:prompt_cache_lookups_total{reason=\"cleared\"} 0"
+    ],
+    "failures": []
+  }
+}

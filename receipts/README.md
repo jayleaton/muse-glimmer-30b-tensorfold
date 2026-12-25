@@ -10,27 +10,27 @@ upstream `c7c270d1652f30851310bdcef40ce1abda8afd3b`) across both shipped targets
 ## `tensorfold-recipe-kit` schema-1 receipts (`recipe results`)
 
 - `gb10x1/gate-default.json` — `recipe gate` (**9/9 PASS**: conformance, hashes 12/12, cache parity, long-context 262K/460.8K, nondeterminism 16/16, canary 3/3, MMLU-200 179/200, grounded 17/17 + 0/13 fabricated, tools 8/8)
+- `gb10x1/soak.json` — `recipe soak` (**STABLE**, 30 min, 4 workers: **7 probes, 605 requests, 0 errors, 0 check fails**, constant probe hashes `48a8c61cc83d` / `501fa60145f9`, `cache_parity` PASS, `memory_min_gib: 9.11 GiB`, `temp_max_c: 85.0 C`)
 - `r9700x1/gate.json` — `recipe gate` (**9/9 PASS**: conformance, hashes 12/12, cache parity, long-context 262K/460.8K, nondeterminism 16/16, canary 3/3, MMLU-200 181/200, grounded 17/17 + 0/13 fabricated, tools 8/8)
+- `r9700x1/soak.json` — `recipe soak` (**STABLE**, 25 min, 4 workers: **6 probes, 747 requests, 0 errors, 0 check fails**, constant probe hashes `26d3f3e6c652` / `a9cc31a02596`, `cache_parity` PASS, `memory_min_gib: 1.04 GiB`, `temp_max_c: 99.0 C`)
 
 Regenerate and verify the automated results tables in both READMEs from the schema-1 kit receipts:
 
 ```sh
-recipe results receipts/*/gate*.json --write README.md
-recipe results receipts/*/gate*.json --write recipes/muse-glimmer-nvfp4/README.md
-recipe results receipts/*/gate*.json --check README.md
-recipe results receipts/*/gate*.json --check recipes/muse-glimmer-nvfp4/README.md
+recipe results receipts/*/gate*.json receipts/*/soak*.json --write README.md
+recipe results receipts/*/gate*.json receipts/*/soak*.json --write recipes/muse-glimmer-nvfp4/README.md
+recipe results receipts/*/gate*.json receipts/*/soak*.json --check README.md
+recipe results receipts/*/gate*.json receipts/*/soak*.json --check recipes/muse-glimmer-nvfp4/README.md
 ```
 
 ## Supplementary `release-v2` verification bundles
 
 Each target directory also includes sanitized build, kernel contract (Gates 1–5, 0 limit problems, 0 spills),
 exactness (`drafted == plain`, `x16 == solo`, vision, structured output), NVMe cold-restart restore,
+coding-workflow acceptance (`coding-acceptance.json`, Gates A–D), OpenCode/prompt-cache/vision torture
+(`opencode-torture.json`, including real `opencode` CLI v1.18.31 on `gb10x1` and cold-restart NVMe restore on both),
 clean cold prefill (`4K`/`32K`/`106K`/`450K–460K`), decode (`x1`/`x16`), 228-item quality suite,
 and summary JSON receipts:
 
-- `gb10x1/`: `summary.json`, `build.json`, `contracts.json`, `exactness.json`, `nvme_restore.json`, `prefill.json`, `decode.json`, `quality_suite.json`, `gate-default.json`
-- `r9700x1/`: `summary.json`, `build-and-contracts.json`, `exactness-and-nvme.json`, `prefill-clean.json`, `decode-clean.json`, `quality-suite.json`, `gate.json`
-
-Prior `release-v1` stability soak receipts (30 min `STABLE`, 489 requests / 0 errors on `gb10x1`; 10 min
-`STABLE`, 218 requests / 0 errors on `r9700x1`) remain in git history on `release-v1` and are not
-re-labeled as `release-v2`.
+- `gb10x1/`: `summary.json`, `build.json`, `contracts.json`, `exactness.json`, `nvme_restore.json`, `gate-default.json`, `soak.json`, `coding-acceptance.json`, `opencode-torture.json`, `prefill.json`, `decode.json`, `quality_suite.json`
+- `r9700x1/`: `summary.json`, `build-and-contracts.json`, `exactness-and-nvme.json`, `gate.json`, `soak.json`, `coding-acceptance.json`, `opencode-torture.json`, `prefill-clean.json`, `decode-clean.json`, `quality-suite.json`

@@ -127,7 +127,7 @@ Both targets build from the exact same pinned `release-v2` TensorFold engine tre
 
 ## Verified `release-v2` Benchmarks & Receipts
 
-Automated kit gate summary (`recipe results receipts/*/gate*.json --check README.md`):
+Automated kit gate & soak summary (`recipe results receipts/*/gate*.json receipts/*/soak*.json --check README.md`):
 
 <!-- recipe:results:start -->
 ### Gates and soak
@@ -135,7 +135,9 @@ Automated kit gate summary (`recipe results receipts/*/gate*.json --check README
 | Machine / SKU | Power | Topology | TP/PP | Target | Kind | Verdict | Summary | Receipt |
 | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
 | 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate-default.json](receipts/gb10x1/gate-default.json) |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 7 probes, 605 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/gb10x1/soak.json) |
 | 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate.json](receipts/r9700x1/gate.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 6 probes, 747 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
 ### Target Summary (`release-v2`, commit `fe8ac543d3`, tree `05f5c7163d7a`)
@@ -147,8 +149,18 @@ Automated kit gate summary (`recipe results receipts/*/gate*.json --check README
 
 Committed `release-v2` receipt bundles:
 
-- **1x DGX Spark (`gb10x1`)**: [`summary.json`](receipts/gb10x1/summary.json), [`build.json`](receipts/gb10x1/build.json), [`contracts.json`](receipts/gb10x1/contracts.json), [`exactness.json`](receipts/gb10x1/exactness.json), [`nvme_restore.json`](receipts/gb10x1/nvme_restore.json), [`gate-default.json`](receipts/gb10x1/gate-default.json), [`prefill.json`](receipts/gb10x1/prefill.json), [`decode.json`](receipts/gb10x1/decode.json), [`quality_suite.json`](receipts/gb10x1/quality_suite.json)
-- **1x Radeon AI PRO R9700 (`r9700x1`)**: [`summary.json`](receipts/r9700x1/summary.json), [`build-and-contracts.json`](receipts/r9700x1/build-and-contracts.json), [`exactness-and-nvme.json`](receipts/r9700x1/exactness-and-nvme.json), [`gate.json`](receipts/r9700x1/gate.json), [`prefill-clean.json`](receipts/r9700x1/prefill-clean.json), [`decode-clean.json`](receipts/r9700x1/decode-clean.json), [`quality-suite.json`](receipts/r9700x1/quality-suite.json)
+- **1x DGX Spark (`gb10x1`)**: [`summary.json`](receipts/gb10x1/summary.json), [`build.json`](receipts/gb10x1/build.json), [`contracts.json`](receipts/gb10x1/contracts.json), [`exactness.json`](receipts/gb10x1/exactness.json), [`nvme_restore.json`](receipts/gb10x1/nvme_restore.json), [`gate-default.json`](receipts/gb10x1/gate-default.json), [`soak.json`](receipts/gb10x1/soak.json), [`coding-acceptance.json`](receipts/gb10x1/coding-acceptance.json), [`opencode-torture.json`](receipts/gb10x1/opencode-torture.json), [`prefill.json`](receipts/gb10x1/prefill.json), [`decode.json`](receipts/gb10x1/decode.json), [`quality_suite.json`](receipts/gb10x1/quality_suite.json)
+- **1x Radeon AI PRO R9700 (`r9700x1`)**: [`summary.json`](receipts/r9700x1/summary.json), [`build-and-contracts.json`](receipts/r9700x1/build-and-contracts.json), [`exactness-and-nvme.json`](receipts/r9700x1/exactness-and-nvme.json), [`gate.json`](receipts/r9700x1/gate.json), [`soak.json`](receipts/r9700x1/soak.json), [`coding-acceptance.json`](receipts/r9700x1/coding-acceptance.json), [`opencode-torture.json`](receipts/r9700x1/opencode-torture.json), [`prefill-clean.json`](receipts/r9700x1/prefill-clean.json), [`decode-clean.json`](receipts/r9700x1/decode-clean.json), [`quality-suite.json`](receipts/r9700x1/quality-suite.json)
+
+### `release-v2` Stability, Coding Acceptance (Gates A–D), OpenCode, Prompt-Cache & Vision Verification
+
+| Check | 1x DGX Spark (`gb10x1`, CUDA `sm_121`) | 1x Radeon AI PRO R9700 (`r9700x1`, HIP `gfx1201`) |
+| --- | --- | --- |
+| **`recipe soak`** (4 workers, cancels/disconnects) | **STABLE** — 30 min, 7 probes, **605 reqs / 0 errors**, constant hashes, `cache_parity` PASS, min free `9.11 GiB`, max `85 C` ([`soak.json`](receipts/gb10x1/soak.json)) | **STABLE** — 25 min, 6 probes, **747 reqs / 0 errors**, constant hashes, `cache_parity` PASS, min free `1.04 GiB`, max `99 C` ([`soak.json`](receipts/r9700x1/soak.json)) |
+| **Coding Acceptance (Gates A–D)** | **4/4 PASS** (`48.5s`): tools + parallel + `role=tool`, 2x 19K needle recall + `0.44s` interleaved TTFT, `nvme_kv` `sha_match=true` (`0.21s` tiered), `274` `tensorfold:` metrics ([`coding-acceptance.json`](receipts/gb10x1/coding-acceptance.json)) | **4/4 PASS** (`43.0s`): tools + parallel + `role=tool`, 2x 19K needle recall + `0.48s` interleaved TTFT, `nvme_kv` `sha_match=true` (`0.24s` tiered), `277` `tensorfold:` metrics ([`coding-acceptance.json`](receipts/r9700x1/coding-acceptance.json)) |
+| **OpenCode & Constrained Decoding** | **PASS**: 6-turn streaming agentic loop (`~0.35s` cached TTFT), `enable_thinking` toggle + `xgrammar` `json_schema` + `required`/named tools, 4-way concurrent isolation, plus live **`opencode` CLI v1.18.31** end-to-end tool loop ([`opencode-torture.json`](receipts/gb10x1/opencode-torture.json)) | **PASS**: 6-turn streaming agentic loop (`8.81s`), `enable_thinking` toggle + `xgrammar` `json_schema` + `required`/named tools, 4-way concurrent isolation ([`opencode-torture.json`](receipts/r9700x1/opencode-torture.json)) |
+| **Prompt-Cache & Cold-Restart NVMe Torture** | **PASS**: 20K RAM hit `30.6x` (`sha_match`), mid-prefix divergence, 6x 24K eviction replay (`sha_match`), 6-way concurrent cache pressure (6/6), cold-restart NVMe restore (`39,935/44,297` cached tokens, exact parity) | **PASS**: 20K RAM hit `37.7x` (`sha_match`), mid-prefix divergence, 6x 24K eviction replay (`45.5x`, `sha_match`), 6-way concurrent cache pressure (6/6), cold-restart NVMe restore (`13.3x` / `7.1x` TTFT, exact parity) |
+| **Image / Vision Torture (`--vision`)** | **PASS**: 5x `shapes.png` bit-identical SHA, 3 multi-res PNGs + 2-image single turn, mixed image+tool+`role=tool`+2nd-image turn, 4-way concurrent vision+text, vision+cache repeat (`7.3x`) + follow-up | **PASS**: 5x `shapes.png` bit-identical SHA, 3 multi-res PNGs + 2-image single turn, mixed image+tool+`role=tool`+2nd-image turn, 4-way concurrent vision+text, vision+cache repeat (`8.9x`) + follow-up |
 
 See [receipts/README.md](receipts/README.md) for receipt structure and regeneration commands,
 [docs/FIELD.md](docs/FIELD.md) for public prior art, and [docs/GAP.md](docs/GAP.md) for roofline cost modeling.

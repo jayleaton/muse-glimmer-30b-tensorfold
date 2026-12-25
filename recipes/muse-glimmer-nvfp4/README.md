@@ -12,7 +12,7 @@ with the DFlash-2 assistant
 
 ## Results
 
-Generated strictly from verified kit receipts (`recipe results receipts/*/gate*.json --write recipes/muse-glimmer-nvfp4/README.md`):
+Generated strictly from verified kit receipts (`recipe results receipts/*/gate*.json receipts/*/soak*.json --write recipes/muse-glimmer-nvfp4/README.md`):
 
 <!-- recipe:results:start -->
 ### Gates and soak
@@ -20,7 +20,9 @@ Generated strictly from verified kit receipts (`recipe results receipts/*/gate*.
 | Machine / SKU | Power | Topology | TP/PP | Target | Kind | Verdict | Summary | Receipt |
 | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
 | 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate-default.json](../../receipts/gb10x1/gate-default.json) |
+| 1x NVIDIA GB10 | - | single | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 7 probes, 605 requests; probe hashes constant; failed requests 0 | [soak.json](../../receipts/gb10x1/soak.json) |
 | 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | gate | PASS | 9/9 passed | [gate.json](../../receipts/r9700x1/gate.json) |
+| 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 6 probes, 747 requests; probe hashes constant; failed requests 0 | [soak.json](../../receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
 ## Quickstart
