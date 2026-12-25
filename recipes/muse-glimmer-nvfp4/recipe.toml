@@ -16,7 +16,8 @@ rev = "78c01df0ec660a4908b82c3f658a44ddd8cc770b"
 testkit = ">=0.1,<1"
 schema = 2
 
-# Unified release-v2 engine tree (151 linear patches over upstream main c7c270d165).
+# Unified release-v2 engine tree (153 linear patches over upstream main c7c270d165:
+# 151 release-v2 + #11109 backport + recipe-local ATEM parser patch).
 # CUDA (sm_121 / DGX Spark): ModelOpt NVFP4 family, image tower, raw-prompt & NVMe disk cache,
 # DFlash-2 x16 tree-verify drafter with M32 draft kernels & CUDA graph precapture, fused QKVG +
 # two-term W4A4 FFN/lm_head with Pair2+Last-K norm, 4,096-row prompt passes, FP8 WHT-128 Q2
@@ -25,7 +26,7 @@ schema = 2
 [engine.cuda]
 repo = "https://github.com/ashhart/TensorFold.git"
 rev = "c7c270d1652f30851310bdcef40ce1abda8afd3b"
-tree = "05f5c7163d7abebfc2f2e3addbdb4168c531fa81"
+tree = "b91545b02f468d3abbdb1f1285ef66b84e2473ac"
 series = ["patches"]
 
 # vars are defaults that the environment overrides (NVCC=... GPU=... recipe prepare).
@@ -56,7 +57,7 @@ outputs = ["zig-out/native/lib/libtfgrammar.so"]
 inherits = "cuda"
 backend = "hip"
 hardware = "r9700x1"
-tree = "05f5c7163d7abebfc2f2e3addbdb4168c531fa81"
+tree = "b91545b02f468d3abbdb1f1285ef66b84e2473ac"
 series = ["patches"]
 
 [engine.hip.build]

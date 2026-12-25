@@ -1,7 +1,7 @@
 {
-  "release_branch": "fork/muse-glimmer/release-v2",
-  "engine_commit": "fe8ac543d3baa79e9c943d96d92d98f8cb6a9692",
-  "engine_tree": "05f5c7163d7abebfc2f2e3addbdb4168c531fa81",
+  "release_branch": "fix/muse-atem-content-calls",
+  "engine_commit": "1f7bc81b06ae5c17200b8fbcd213f1bc9a411f03",
+  "engine_tree": "b91545b02f468d3abbdb1f1285ef66b84e2473ac",
   "hardware": "gb10x1",
   "gpu_sku": "NVIDIA GB10",
   "sm": "sm_121",
@@ -16,43 +16,140 @@
   "depths": [
     {
       "depth": "4K",
-      "prompt_tokens": 4125,
+      "prompt_tokens": 4102,
       "cached_tokens": 0,
-      "ttft_s": 1.241,
-      "wall_s": 1.243,
-      "pp_tok_s": 3323.9,
-      "wall_tok_s": 3319.3,
-      "first_token_sha12": "ab5df625bc76"
+      "ttft_s": 1.245,
+      "wall_s": 1.26,
+      "pp_tok_s": 3294.8,
+      "wall_tok_s": 3255.9,
+      "first_token_sha12": "fbe697429f16"
     },
     {
       "depth": "32K",
-      "prompt_tokens": 32823,
+      "prompt_tokens": 32662,
       "cached_tokens": 0,
-      "ttft_s": 10.009,
-      "wall_s": 10.011,
-      "pp_tok_s": 3279.3,
-      "wall_tok_s": 3278.8,
-      "first_token_sha12": "cdb4ee2aea69"
+      "ttft_s": 10.197,
+      "wall_s": 10.198,
+      "pp_tok_s": 3203.1,
+      "wall_tok_s": 3202.7,
+      "first_token_sha12": "b471aeea2682"
     },
     {
       "depth": "106K",
-      "prompt_tokens": 105990,
+      "prompt_tokens": 105462,
       "cached_tokens": 0,
-      "ttft_s": 42.197,
-      "wall_s": 42.2,
-      "pp_tok_s": 2511.8,
-      "wall_tok_s": 2511.6,
-      "first_token_sha12": "593d875cdfa5"
+      "ttft_s": 39.598,
+      "wall_s": 39.601,
+      "pp_tok_s": 2663.3,
+      "wall_tok_s": 2663.1,
+      "first_token_sha12": "b471aeea2682"
     },
     {
       "depth": "450K",
-      "prompt_tokens": 449777,
+      "prompt_tokens": 447542,
       "cached_tokens": 0,
-      "ttft_s": 291.734,
-      "wall_s": 291.74,
-      "pp_tok_s": 1541.7,
-      "wall_tok_s": 1541.7,
-      "first_token_sha12": "1b16b1df538b"
+      "ttft_s": 273.522,
+      "wall_s": 273.528,
+      "pp_tok_s": 1636.2,
+      "wall_tok_s": 1636.2,
+      "first_token_sha12": "b471aeea2682"
     }
-  ]
+  ],
+  "measurement_note": "Cold prefill with no prompt cache (--prompt-cache-gib 0) and max_tokens=1 on repeated sentence prompts (410 / 3266 / 10546 / 44754 repeats -> 4102 / 32662 / 105462 / 447542 prompt tokens); prompt_tokens, ttft_s and first_token_sha12 from the server log; wall_s from the client; pp_tok_s = prompt_tokens / ttft_s. Same-day main control uses identical prompts and flags on the release-v2 main tree 05f5c7163d7a binary built from commit 2b9f9871384057e05225b4720cd0992a41546c82 (sha256 614225ff749f14a443f95d3efa1b222cbc95c7bdd7c265b50475a2537b696ebb).",
+  "main_baseline": {
+    "engine_tree": "05f5c7163d7abebfc2f2e3addbdb4168c531fa81",
+    "engine_commit": "fe8ac543d3baa79e9c943d96d92d98f8cb6a9692",
+    "date": "2026-12-25",
+    "source": "release-v2 main receipts (receipts/gb10x1/prefill.json before this refresh; prompt repeats differ slightly from this run)",
+    "depths": [
+      {
+        "depth": "4K",
+        "prompt_tokens": 4125,
+        "cached_tokens": 0,
+        "ttft_s": 1.241,
+        "wall_s": 1.243,
+        "pp_tok_s": 3323.9,
+        "wall_tok_s": 3319.3,
+        "first_token_sha12": "ab5df625bc76"
+      },
+      {
+        "depth": "32K",
+        "prompt_tokens": 32823,
+        "cached_tokens": 0,
+        "ttft_s": 10.009,
+        "wall_s": 10.011,
+        "pp_tok_s": 3279.3,
+        "wall_tok_s": 3278.8,
+        "first_token_sha12": "cdb4ee2aea69"
+      },
+      {
+        "depth": "106K",
+        "prompt_tokens": 105990,
+        "cached_tokens": 0,
+        "ttft_s": 42.197,
+        "wall_s": 42.2,
+        "pp_tok_s": 2511.8,
+        "wall_tok_s": 2511.6,
+        "first_token_sha12": "593d875cdfa5"
+      },
+      {
+        "depth": "450K",
+        "prompt_tokens": 449777,
+        "cached_tokens": 0,
+        "ttft_s": 291.734,
+        "wall_s": 291.74,
+        "pp_tok_s": 1541.7,
+        "wall_tok_s": 1541.7,
+        "first_token_sha12": "1b16b1df538b"
+      }
+    ]
+  },
+  "main_same_day_control_2026_12_25": {
+    "engine_tree": "05f5c7163d7abebfc2f2e3addbdb4168c531fa81",
+    "engine_commit": "2b9f9871384057e05225b4720cd0992a41546c82",
+    "tensorfold_native_sha256": "614225ff749f14a443f95d3efa1b222cbc95c7bdd7c265b50475a2537b696ebb",
+    "source": "same GB10, identical prompts/flags, release-v2 main tree 05f5c7163d7a binary measured 2026-12-25",
+    "depths": [
+      {
+        "depth": "4K",
+        "prompt_tokens": 4102,
+        "cached_tokens": 0,
+        "ttft_s": 1.226,
+        "wall_s": 1.239,
+        "pp_tok_s": 3345.8,
+        "wall_tok_s": 3309.5,
+        "first_token_sha12": "fbe697429f16"
+      },
+      {
+        "depth": "32K",
+        "prompt_tokens": 32662,
+        "cached_tokens": 0,
+        "ttft_s": 10.315,
+        "wall_s": 10.316,
+        "pp_tok_s": 3166.5,
+        "wall_tok_s": 3166.3,
+        "first_token_sha12": "b471aeea2682"
+      },
+      {
+        "depth": "106K",
+        "prompt_tokens": 105462,
+        "cached_tokens": 0,
+        "ttft_s": 39.533,
+        "wall_s": 39.535,
+        "pp_tok_s": 2667.7,
+        "wall_tok_s": 2667.6,
+        "first_token_sha12": "b471aeea2682"
+      },
+      {
+        "depth": "450K",
+        "prompt_tokens": 447542,
+        "cached_tokens": 0,
+        "ttft_s": 268.165,
+        "wall_s": 268.17,
+        "pp_tok_s": 1668.9,
+        "wall_tok_s": 1668.9,
+        "first_token_sha12": "b471aeea2682"
+      }
+    ]
+  }
 }

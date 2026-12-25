@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Clones upstream TensorFold at the pinned commit, applies the 151 release-v2 patches,
+# Clones upstream TensorFold at the pinned commit, applies the 153 patches,
 # verifies the exact patched tree hash, and builds tensorfold-native (+ optional xgrammar
 # libtfgrammar.so) for CUDA (DGX Spark / sm_121) or HIP (Radeon AI PRO R9700 / gfx1201).
 #
@@ -22,7 +22,7 @@ patch_dir="$here/recipes/muse-glimmer-nvfp4/patches"
 
 tf_repo="https://github.com/ashhart/TensorFold.git"
 tf_rev="c7c270d1652f30851310bdcef40ce1abda8afd3b"
-patched_tree="05f5c7163d7abebfc2f2e3addbdb4168c531fa81"
+patched_tree="b91545b02f468d3abbdb1f1285ef66b84e2473ac"
 default_zig="0.17.0"
 
 xgrammar_repo="https://github.com/mlc-ai/xgrammar"
@@ -36,8 +36,8 @@ usage() {
   cat <<'EOF'
 Usage: ./setup.sh [--target auto|spark|r9700] [ENGINE_DIR]
 
-Clones ashhart/TensorFold at c7c270d1652f, applies all 151 release-v2 patches,
-verifies exact tree 05f5c7163d7a, and builds tensorfold-native (+ libtfgrammar.so).
+Clones ashhart/TensorFold at c7c270d1652f, applies all 153 patches,
+verifies exact tree b91545b02f46, and builds tensorfold-native (+ libtfgrammar.so).
 
 Options:
   --target TARGET   auto (default), spark (CUDA), or r9700 (ROCm/HIP)
@@ -185,14 +185,14 @@ if [ "$cur_tree" != "$patched_tree" ]; then
   "${g[@]}" am --abort >/dev/null 2>&1 || true
   patches=("$patch_dir"/*.patch)
   [ -f "${patches[0]}" ] || die "no .patch files found in $patch_dir"
-  echo "setup.sh: applying ${#patches[@]} release-v2 patches..."
+  echo "setup.sh: applying ${#patches[@]} patches..."
   for p in "${patches[@]}"; do
     "${g[@]}" -c user.name=recipe -c user.email=recipe@localhost am -q --committer-date-is-author-date "$p" ||
       die "$(basename "$p") failed to apply (run: git -C $engine am --abort)"
   done
   got_tree=$("${g[@]}" rev-parse 'HEAD^{tree}')
   [ "$got_tree" = "$patched_tree" ] ||
-    die "patched tree $got_tree does not match verified release-v2 tree $patched_tree"
+    die "patched tree $got_tree does not match verified patched tree $patched_tree"
   echo "setup.sh: verified patched tree ${patched_tree:0:12} (${#patches[@]} patches)"
 else
   echo "setup.sh: $engine already at verified patched tree ${patched_tree:0:12}"

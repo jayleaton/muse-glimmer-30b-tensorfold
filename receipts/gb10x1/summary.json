@@ -1,7 +1,7 @@
 {
-  "release_branch": "fork/muse-glimmer/release-v2",
-  "engine_commit": "fe8ac543d3baa79e9c943d96d92d98f8cb6a9692",
-  "engine_tree": "05f5c7163d7abebfc2f2e3addbdb4168c531fa81",
+  "release_branch": "fix/muse-atem-content-calls",
+  "engine_commit": "1f7bc81b06ae5c17200b8fbcd213f1bc9a411f03",
+  "engine_tree": "b91545b02f468d3abbdb1f1285ef66b84e2473ac",
   "hardware": "gb10x1",
   "gpu_sku": "NVIDIA GB10",
   "sm": "sm_121",
@@ -27,7 +27,7 @@
     "quality_suite.json"
   ],
   "highlights": {
-    "tensorfold_native_sha256": "a99db780498d16cc3a77efff61f01fe4353cf7304280060e68853ce2c0de469c",
+    "tensorfold_native_sha256": "be1f9a1ff2e406f56f24a05ce4e82c1548731aa930a741dbb3b15c7bd42d1094",
     "tf_cuda_test_sha256": "840ed8104c238dc7274c112bb0fe0f5fdfb81334f94ea5c1b1a48cd6669e4eae",
     "libtfgrammar_sha256": "ff7b3174e53261b19de764584902eb6f31d8896bb3de04f4b13d1ae70d63106b",
     "cuda_contracts": {
@@ -81,35 +81,35 @@
     },
     "prefill_tok_s": {
       "4K": {
-        "prompt_tokens": 4125,
-        "ttft_s": 1.241,
-        "pp_tok_s": 3323.9
+        "prompt_tokens": 4102,
+        "ttft_s": 1.245,
+        "pp_tok_s": 3294.8
       },
       "32K": {
-        "prompt_tokens": 32823,
-        "ttft_s": 10.009,
-        "pp_tok_s": 3279.3
+        "prompt_tokens": 32662,
+        "ttft_s": 10.197,
+        "pp_tok_s": 3203.1
       },
       "106K": {
-        "prompt_tokens": 105990,
-        "ttft_s": 42.197,
-        "pp_tok_s": 2511.8
+        "prompt_tokens": 105462,
+        "ttft_s": 39.598,
+        "pp_tok_s": 2663.3
       },
       "450K": {
-        "prompt_tokens": 449777,
-        "ttft_s": 291.734,
-        "pp_tok_s": 1541.7
+        "prompt_tokens": 447542,
+        "ttft_s": 273.522,
+        "pp_tok_s": 1636.2
       }
     },
     "decode_tok_s": {
-      "code.x1": 103.92,
-      "chat.x1": 59.32,
-      "code.x16_greedy_agg": 1090.1,
-      "code.x16_greedy_steady": 1191.9,
-      "code.x16_sampled_agg": 613.09,
-      "chat.x16_greedy_agg": 694.2,
-      "chat.x16_greedy_steady": 684.1,
-      "chat.x16_sampled_agg_server": 456.6
+      "code.x1": 103.87,
+      "chat.x1": 59.05,
+      "code.x16_greedy_agg": 1127.7,
+      "code.x16_greedy_steady": 1186.0,
+      "code.x16_sampled_agg": 551.15,
+      "chat.x16_greedy_agg": 687.7,
+      "chat.x16_greedy_steady": 669.9,
+      "chat.x16_sampled_agg": 542.35
     },
     "recipe_soak": {
       "verdict": "STABLE",
@@ -169,5 +169,10 @@
         }
       }
     }
-  }
+  },
+  "refreshed_receipts": [
+    "decode.json",
+    "prefill.json"
+  ],
+  "note": "Decode and prefill refreshed on patched tree b91545b02f46 (release-v2 + ATEM parser patches 0152-0153); same-day release-v2 main controls are inside decode.json and prefill.json. Kernel/contract/exactness/NVMe/gate/quality highlights carried from release-v2 main tree 05f5c7163d7a (patches 0152-0153 touch only server ATEM parsing)."
 }

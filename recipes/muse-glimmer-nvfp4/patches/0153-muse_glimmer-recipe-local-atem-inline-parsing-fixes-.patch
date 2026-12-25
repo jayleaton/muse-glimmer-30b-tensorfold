@@ -1,0 +1,284 @@
+From 1f7bc81b06ae5c17200b8fbcd213f1bc9a411f03 Mon Sep 17 00:00:00 2001
+From: dakeldani <dakeldani@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:00:00 -0600
+Subject: [PATCH 153/153] muse_glimmer: recipe-local atem inline parsing fixes
+ and leading-_ tool match
+
+Recipe-local patch on top of the #11109 backport:
+- match an offered tool spelling with a leading `_` the client added (`bash` for `_bash`), documented direction only; an exact offered name wins when both are offered
+- trim whitespace around atem invoke names
+- treat a prose `<atem:function_calls>` mention as text, not as a block paired with the next real block's closer
+- recognize prose naming both `<atem:function_calls>` and `<atem:invoke name="...">` before a real block, so the real call is not dropped
+- do not jump the Markdown scanner over a literal (unoffered) block, so a fence inside it still protects later examples
+- end an unclosed invoke's parameter at the block closer instead of inside the argument value; keep atem text inside a closed parameter value as data (grep '<atem:invoke ...>' and command-injection cases), whole and 1-byte streamed
+- cover these with whole and 1-byte streamed tests, plus inline code spans, unoffered blocks, and bash + _bash offered together
+---
+ zig/src/server/recipient_reply.zig      |  64 +++++++++---
+ zig/src/server/recipient_reply_test.zig | 132 ++++++++++++++++++++++++
+ 2 files changed, 182 insertions(+), 14 deletions(-)
+
+diff --git a/zig/src/server/recipient_reply.zig b/zig/src/server/recipient_reply.zig
+index ee7a8a916..34fc02a59 100644
+--- a/zig/src/server/recipient_reply.zig
++++ b/zig/src/server/recipient_reply.zig
+@@ -64,27 +64,48 @@ fn unescape(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+     return out.items;
+ }
+ 
+-/// The offered tool's spelling of `name`, unwrapping a doubled `x.x` name; null: not offered.
++/// The offered tool's spelling of `name`, unwrapping a doubled `x.x` name and matching across a
++/// leading `_` the client added to the offered name (`bash` for offered `_bash`); null: not offered.
+ fn offered(a: Allocator, name: []const u8, tools: []const Value) Allocator.Error!?[]const u8 {
+     for (tools) |tool| {
+         const spelled = try tool_specs.toolName(a, tool);
+         if (spelled.len > 0 and std.ascii.eqlIgnoreCase(spelled, name)) return spelled;
+     }
+-    if (name.len < 3 or name.len % 2 == 0) return null;
+-    const mid = name.len / 2;
+-    if (name[mid] != '.' or !std.ascii.eqlIgnoreCase(name[0..mid], name[mid + 1 ..])) return null;
+     for (tools) |tool| {
+         const spelled = try tool_specs.toolName(a, tool);
+-        if (spelled.len > 0 and std.ascii.eqlIgnoreCase(spelled, name[mid + 1 ..])) return spelled;
++        if (spelled.len > 1 and spelled[0] == '_' and std.ascii.eqlIgnoreCase(spelled[1..], name)) return spelled;
++    }
++    if (name.len >= 3 and name.len % 2 == 1) {
++        const mid = name.len / 2;
++        if (name[mid] == '.' and std.ascii.eqlIgnoreCase(name[0..mid], name[mid + 1 ..]))
++            return offered(a, name[mid + 1 ..], tools);
+     }
+     return null;
+ }
+ 
+-/// `name` as offered, else its function after the template's `tool.function` form (`read.read` for `read`).
++/// `name` as offered, else its function after the template's `tool.function` form (`read.read` for `read`);
++/// whitespace the template leaves around the invoke name is trimmed first.
+ fn resolved(a: Allocator, name: []const u8, tools: []const Value) Allocator.Error!?[]const u8 {
+-    if (try offered(a, name, tools)) |n| return n;
+-    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return null;
+-    return offered(a, name[dot + 1 ..], tools);
++    const trimmed = std.mem.trim(u8, name, " \t\r\n");
++    if (try offered(a, trimmed, tools)) |n| return n;
++    const dot = std.mem.lastIndexOfScalar(u8, trimmed, '.') orelse return null;
++    return offered(a, trimmed[dot + 1 ..], tools);
++}
++
++/// Whether the `<atem:function_calls>` at `at` is a prose mention, not a block: another opener
++/// starts before this one's closer and the candidate is not a block prefix.
++fn strayBlock(text: []const u8, at: usize) bool {
++    const after = at + block.len;
++    const next_open = findTag(text, after, block) orelse return false;
++    if (findTag(text, after, block_close)) |close| if (close < next_open) return false;
++    const next_invoke = findTag(text, after, invoke) orelse return true;
++    if (next_invoke > next_open) return true;
++    // A real block's first invoke follows its opener with whitespace only and has a parameter
++    // or its closer before any later block opener; prose naming both tags has neither.
++    if (std.mem.trim(u8, text[after..next_invoke], " \t\r\n").len != 0) return true;
++    const q = std.mem.indexOfPos(u8, text, next_invoke + invoke.len, "\">") orelse return true;
++    if (q + 2 > next_open) return true;
++    return findTag(text[q + 2 .. next_open], 0, parameter) == null and findTag(text[q + 2 .. next_open], 0, invoke_close) == null;
+ }
+ 
+ /// The first `<atem:function_calls>` outside Markdown code spans and fences; null: none (or only quoted).
+@@ -93,7 +114,14 @@ fn findBlock(text: []const u8, finished: bool) ?usize {
+     var pos: usize = 0;
+     while (findTag(text, pos, block)) |at| {
+         switch (code.check(text, at, finished)) {
+-            .outside, .pending => return at,
++            .outside => {
++                if (strayBlock(text, at)) {
++                    pos = at + 1;
++                    continue;
++                }
++                return at;
++            },
++            .pending => return at,
+             .skip => |end| pos = @max(end, at + 1),
+         }
+     }
+@@ -112,7 +140,13 @@ fn extractInline(a: Allocator, tail: []const u8, has_prose_before: bool, tools:
+             var p = pos;
+             while (findTag(tail, p, block)) |s| {
+                 switch (code.check(tail, s, true)) {
+-                    .outside, .pending => break :blk s,
++                    .outside, .pending => {
++                        if (strayBlock(tail, s)) {
++                            p = s + 1;
++                            continue;
++                        }
++                        break :blk s;
++                    },
+                     .skip => |end| p = @max(end, s + 1),
+                 }
+             }
+@@ -138,6 +172,7 @@ fn extractInline(a: Allocator, tail: []const u8, has_prose_before: bool, tools:
+         if (try calls(a, slice, "", tools, as)) |tc| {
+             try out.appendSlice(a, tc);
+             found_call = true;
++            code.jumpTo(block_end);
+         } else {
+             const raw = reply_text.pyStrip(slice);
+             if (raw.len > 0) {
+@@ -147,7 +182,6 @@ fn extractInline(a: Allocator, tail: []const u8, has_prose_before: bool, tools:
+             }
+         }
+         pos = block_end;
+-        code.jumpTo(pos);
+     }
+     return if (found_call) out.items else null;
+ }
+@@ -163,8 +197,10 @@ pub fn calls(a: Allocator, body: []const u8, recipient: []const u8, tools: []con
+     while (findTag(body, pos, invoke)) |s| {
+         const q = std.mem.indexOfPos(u8, body, s + invoke.len, "\">") orelse break; // its name is still being written
+         const name = (try resolved(a, try unescape(a, body[s + invoke.len .. q]), tools)) orelse return null;
+-        const close = std.mem.indexOfPos(u8, body, q, invoke_close);
+-        const stop = close orelse body.len;
++        const after = q + 2;
++        const close = std.mem.indexOfPos(u8, body, after, invoke_close);
++        // an unclosed invoke ends at the block's closer, never inside a value
++        const stop = close orelse (findTag(body, after, block_close) orelse body.len);
+         if (out.items.len > 0) try out.append(a, '\n');
+         try out.print(a, "<tool_call>\n<function={s}>\n", .{name});
+         var p = q + 2;
+diff --git a/zig/src/server/recipient_reply_test.zig b/zig/src/server/recipient_reply_test.zig
+index 55ff8b890..379d0d340 100644
+--- a/zig/src/server/recipient_reply_test.zig
++++ b/zig/src/server/recipient_reply_test.zig
+@@ -658,3 +658,135 @@ test "recipient replies: doubled tool names and inline ATEM blocks in answer mes
+         }
+     }
+ }
++
++test "recipient replies: leading-underscore offered names, invoke-name whitespace, and bash with _bash offered" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const params = "\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}";
++    const only_underscore = "[{\"type\":\"function\",\"function\":{\"name\":\"_bash\"," ++ params ++ "}}]";
++    const only_bash = "[{\"type\":\"function\",\"function\":{\"name\":\"bash\"," ++ params ++ "}}]";
++    const both = "[{\"type\":\"function\",\"function\":{\"name\":\"bash\"," ++ params ++ "}},{\"type\":\"function\",\"function\":{\"name\":\"_bash\"," ++ params ++ "}}]";
++    const both_rev = "[{\"type\":\"function\",\"function\":{\"name\":\"_bash\"," ++ params ++ "}},{\"type\":\"function\",\"function\":{\"name\":\"bash\"," ++ params ++ "}}]";
++    const call_plain = "Listing.\n\n<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">ls -la</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const call_underscore = "Listing.\n\n<atem:function_calls>\n<atem:invoke name=\"_bash\">\n<atem:parameter name=\"command\">ls -la</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const call_spaced = "Listing.\n\n<atem:function_calls>\n<atem:invoke name=\" _bash \">\n<atem:parameter name=\"command\">ls -la</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const call_unoffered = "Listing.\n\n<atem:function_calls>\n<atem:invoke name=\"read\">\n<atem:parameter name=\"path\">a</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const cases = [_]struct { reply: []const u8, tools: []const u8, content: []const u8, args: []const u8, calls: usize }{
++        .{ .reply = call_plain ++ "<|eot|>", .tools = only_underscore, .content = "Listing.", .args = "{\"command\":\"ls -la\"}", .calls = 1 },
++        .{ .reply = call_spaced ++ "<|eot|>", .tools = only_underscore, .content = "Listing.", .args = "{\"command\":\"ls -la\"}", .calls = 1 },
++        .{ .reply = call_plain ++ "<|eot|>", .tools = both, .content = "Listing.", .args = "{\"command\":\"ls -la\"}", .calls = 1 },
++        .{ .reply = call_plain ++ "<|eot|>", .tools = both_rev, .content = "Listing.", .args = "{\"command\":\"ls -la\"}", .calls = 1 },
++        .{ .reply = call_underscore ++ "<|eot|>", .tools = both, .content = "Listing.", .args = "{\"command\":\"ls -la\"}", .calls = 1 },
++        .{ .reply = call_underscore ++ "<|eot|>", .tools = only_bash, .content = call_underscore, .args = "", .calls = 0 },
++        .{ .reply = call_unoffered ++ "<|eot|>", .tools = only_underscore, .content = call_unoffered, .args = "", .calls = 0 },
++    };
++    for (cases) |c| {
++        const body = try std.mem.concat(std.testing.allocator, u8, &.{ ask, ",\"tools\":", c.tools, "}" });
++        defer std.testing.allocator.free(body);
++        var whole = try send(.{}, c.reply, 4096, body);
++        defer whole.deinit();
++        for ([_]usize{ 1, 7, 4096 }) |stride| {
++            const streamed_body = try std.mem.concat(std.testing.allocator, u8, &.{ ask, ",\"tools\":", c.tools, ",\"stream\":true}" });
++            defer std.testing.allocator.free(streamed_body);
++            var streamed = try send(.{}, c.reply, stride, streamed_body);
++            defer streamed.deinit();
++            for ([_]*const Shown{ &whole, &streamed }) |s| {
++                try std.testing.expectEqualStrings(c.content, s.content.items);
++                try std.testing.expectEqualStrings(c.args, s.arguments.items);
++                try std.testing.expectEqual(c.calls, s.calls);
++            }
++        }
++    }
++    // exact offered names win over the leading-underscore match when both are offered
++    const underscore_tools = (try json.parse(a, only_underscore)).ok.array;
++    const both_tools = (try json.parse(a, both_rev)).ok.array;
++    const block_plain = "<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">ls</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const block_underscore = "<atem:function_calls>\n<atem:invoke name=\"_bash\">\n<atem:parameter name=\"command\">ls</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const one = try tool_parse.parse(a, (try recipient_reply.calls(a, block_plain, "", underscore_tools, .ended)).?, underscore_tools, null);
++    try std.testing.expectEqualStrings("_bash", one.calls.?[0].get("function").?.strField("name").?);
++    const two = try tool_parse.parse(a, (try recipient_reply.calls(a, block_plain, "", both_tools, .ended)).?, both_tools, null);
++    try std.testing.expectEqualStrings("bash", two.calls.?[0].get("function").?.strField("name").?);
++    const three = try tool_parse.parse(a, (try recipient_reply.calls(a, block_underscore, "", both_tools, .ended)).?, both_tools, null);
++    try std.testing.expectEqualStrings("_bash", three.calls.?[0].get("function").?.strField("name").?);
++}
++
++test "recipient replies: prose mentions, inline code spans, and fenced examples around inline atem blocks" {
++    const real = comptime atem("Paris", "3");
++    const mention = "Use <atem:function_calls> to call tools.\n\n" ++ real;
++    const mention_both = "Use <atem:function_calls> and <atem:invoke name=\"get_time\"> to call tools.\n\n" ++ real;
++    const span = "Use `<atem:function_calls> x </atem:function_calls>` in prose.\n\n" ++ real;
++    const unoffered_fence = "<atem:function_calls>\n<atem:invoke name=\"get_time\">\n<atem:parameter name=\"zone\">\n```xml\n</atem:parameter>\n</atem:invoke>\n</atem:function_calls>";
++    const fenced_real = unoffered_fence ++ "\n\n" ++ real ++ "\n```";
++    const cases = [_]struct { reply: []const u8, content: []const u8, args: []const u8, calls: usize }{
++        .{ .reply = mention ++ "<|eot|>", .content = "Use <atem:function_calls> to call tools.", .args = "{\"city\":\"Paris\",\"days\":3}", .calls = 1 },
++        .{ .reply = mention_both ++ "<|eot|>", .content = "Use <atem:function_calls> and <atem:invoke name=\"get_time\"> to call tools.", .args = "{\"city\":\"Paris\",\"days\":3}", .calls = 1 },
++        .{ .reply = span ++ "<|eot|>", .content = "Use `<atem:function_calls> x </atem:function_calls>` in prose.", .args = "{\"city\":\"Paris\",\"days\":3}", .calls = 1 },
++        .{ .reply = fenced_real ++ "<|eot|>", .content = fenced_real, .args = "", .calls = 0 },
++    };
++    for (cases) |c| {
++        var whole = try send(.{}, c.reply, 4096, ask ++ weather ++ "}");
++        defer whole.deinit();
++        for ([_]usize{ 1, 7, 4096 }) |stride| {
++            var streamed = try send(.{}, c.reply, stride, ask ++ weather ++ ",\"stream\":true}");
++            defer streamed.deinit();
++            for ([_]*const Shown{ &whole, &streamed }) |s| {
++                try std.testing.expectEqualStrings(c.content, s.content.items);
++                try std.testing.expectEqualStrings(c.args, s.arguments.items);
++                try std.testing.expectEqual(c.calls, s.calls);
++            }
++        }
++    }
++}
++
++test "recipient replies: atem text inside a parameter value stays in the argument" {
++    const tools = ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"_bash\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}}}]";
++    const cases = [_]struct { reply: []const u8, command: []const u8 }{
++        .{
++            .reply = "<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">grep '<atem:invoke name=\"foo\">' file.zig</atem:parameter>\n</atem:invoke>\n</atem:function_calls><|eot|>",
++            .command = "grep '<atem:invoke name=\"foo\">' file.zig",
++        },
++        .{
++            .reply = "<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">echo '<atem:invoke name=\"bash\"><atem:parameter name=\"command\">X'</atem:parameter>\n</atem:invoke>\n</atem:function_calls><|eot|>",
++            .command = "echo '<atem:invoke name=\"bash\"><atem:parameter name=\"command\">X'",
++        },
++    };
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    for (cases) |c| {
++        var whole = try send(.{}, c.reply, 4096, ask ++ tools ++ "}");
++        defer whole.deinit();
++        for ([_]usize{ 1, 7, 4096 }) |stride| {
++            var streamed = try send(.{}, c.reply, stride, ask ++ tools ++ ",\"stream\":true}");
++            defer streamed.deinit();
++            for ([_]*const Shown{ &whole, &streamed }) |s| {
++                try std.testing.expectEqualStrings("", s.content.items);
++                try std.testing.expectEqual(@as(usize, 1), s.calls);
++                const parsed = (try json.parse(a, s.arguments.items)).ok;
++                try std.testing.expectEqualStrings(c.command, parsed.get("command").?.string);
++            }
++        }
++    }
++}
++
++test "recipient replies: an unclosed invoke ends its parameter at the block closer" {
++    const tools = ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"_bash\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}}}]";
++    const cases = [_][]const u8{
++        "<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">ls</atem:function_calls><|eot|>",
++        "<atem:function_calls>\n<atem:invoke name=\"bash\">\n<atem:parameter name=\"command\">ls</atem:parameter></atem:function_calls><|eot|>",
++    };
++    for (cases) |reply| {
++        var whole = try send(.{}, reply, 4096, ask ++ tools ++ "}");
++        defer whole.deinit();
++        for ([_]usize{ 1, 7, 4096 }) |stride| {
++            var streamed = try send(.{}, reply, stride, ask ++ tools ++ ",\"stream\":true}");
++            defer streamed.deinit();
++            for ([_]*const Shown{ &whole, &streamed }) |s| {
++                try std.testing.expectEqualStrings("", s.content.items);
++                try std.testing.expectEqualStrings("{\"command\":\"ls\"}", s.arguments.items);
++                try std.testing.expectEqual(@as(usize, 1), s.calls);
++            }
++        }
++    }
++}
+-- 
+2.43.0
+

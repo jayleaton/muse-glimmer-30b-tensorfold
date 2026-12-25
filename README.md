@@ -28,6 +28,8 @@ one-command launcher across both NVIDIA CUDA and AMD ROCm/HIP:
 | **1x NVIDIA DGX Spark** (`gb10x1`, CUDA `sm_121`, 128 GB unified) | **`103.9`** / **`59.3 tok/s`** *(v1: `72.2` / `43.5`, **+43.9%** / **+36.5%**)* | **`1,090.1`** / **`694.2 tok/s`** (`1,191.9` / `684.1` steady) *(v1: `757.8` / `508.2`, **+43.9%** / **+36.6%**)* | **`3,324`** / **`3,279`** / **`2,512`** / **`1,542 tok/s`** *(v1: `2,661` / `2,466` / `2,102` / `1,363`, **+13% to +33%**)* | **`9.32x`** (`106K`) | **9/9 PASS**, `207/228` (**`90.8%`**) | [`receipts/gb10x1/`](receipts/gb10x1/) |
 | **1x AMD Radeon AI PRO R9700** (`r9700x1`, HIP `gfx1201`, 32 GB) | **`196.8`** / **`128.7 tok/s`** *(v1: `177.8` / `105.1`, **+10.7%** / **+22.5%**)* | **`1,361.0`** / **`1,149.3 tok/s`** (`1,476.8` / `1,129.1` steady) *(v1: `828.2` / `564.4`, **+64.3%** / **+103.6%**)* | **`2,738`** / **`3,018`** / **`2,616`** / **`1,616 tok/s`** *(v1: `1,980` / `2,208` / `2,003` / `1,346`, **+20% to +38%**)* | **`6.99x`** (`7.6K`) | **9/9 PASS**, `207/228` (**`90.8%`**) | [`receipts/r9700x1/`](receipts/r9700x1/) |
 
+> Headline cells retain the release-v2 main numbers (tree `05f5c7163d7a`). The patched tree (`b91545b02f46`) adds only server ATEM parser patches `0152`–`0153`; same-day controls with identical tools, prompts and flags are in `receipts/gb10x1/decode.json` and `prefill.json` (decode within `+1.3%`; prefill `-2.0%` to `+1.2%`, inside the 3% bench bar), so no headline number is replaced.
+
 ## Quick Start (One Command)
 
 ```bash
@@ -38,7 +40,7 @@ cd muse-glimmer-30b-tensorfold
 
 `./run.sh start` auto-detects NVIDIA CUDA (`spark`) or AMD ROCm/HIP (`r9700`), downloads and SHA-256-verifies both
 Hugging Face repositories into `$HOME/models`, clones and patches TensorFold to the verified `release-v2` tree
-(`05f5c7163d7a`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
+(`b91545b02f46`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
 OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health` / `/v1/models` is ready.
 
 > **Prerequisites (Linux):** Zig `0.17.0` (`./setup.sh` prints the exact install snippet if missing), CUDA Toolkit
@@ -59,7 +61,7 @@ OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health
 
 # Or run the individual stages manually
 ./fetch.sh "$HOME/models"                           # download & SHA-256 verify weights + DFlash-2 assistant
-./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 151 patches, build engine + xgrammar
+./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 153 patches, build engine + xgrammar
 ```
 
 Set `XGRAMMAR=none` when running `./setup.sh` or `./run.sh start` if you want to skip building `libtfgrammar.so`.
@@ -112,9 +114,9 @@ layers with window 2,048 + 13 global NoPE layers; 32 Q heads, 2 KV heads, head d
 decode weight read per token).
 
 Both targets build from the exact same pinned `release-v2` TensorFold engine tree: upstream base
-`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 151 linear patches in
+`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 153 linear patches in
 [`recipes/muse-glimmer-nvfp4/patches/`](recipes/muse-glimmer-nvfp4/patches/README.md) -> verified tree
-`05f5c7163d7abebfc2f2e3addbdb4168c531fa81` (commit `fe8ac543d3`).
+`b91545b02f468d3abbdb1f1285ef66b84e2473ac` (release-v2 main commit `fe8ac543d3` + ATEM parser patches `0152`–`0153`).
 
 | Subsystem | 1x DGX Spark (`gb10x1`, CUDA `sm_121`) | 1x Radeon AI PRO R9700 (`r9700x1`, HIP `gfx1201`) |
 | --- | --- | --- |
@@ -140,14 +142,14 @@ Automated kit gate & soak summary (`recipe results receipts/*/gate*.json receipt
 | 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 6 probes, 747 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
-### Target Summary (`release-v2`, commit `fe8ac543d3`, tree `05f5c7163d7a`)
+### Target Summary (`release-v2`, commit `fe8ac543d3`, tree `05f5c7163d7a`; patched tree `b91545b02f46` adds parser patches `0152`–`0153`)
 
 | Target | Profile & Engine | Analytical Plain Decode Roof (`14.914 GB/tok`) | Single-Stream Drafted Decode (`x1`) | Concurrent Aggregate (`x16`) | Cold Prefill (`4K` / `32K` / `106K` / `450K–460K`) | NVMe Restore | `% of roof` | Gates & Quality | Receipts |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |
 | `1x DGX Spark` (`gb10x1`, `sm_121`) | `default` (`cuda`, `460,800` ctx, `fp8_wht` KV, DFlash-2, vision) | `15.8 tok/s` (`236.3 GB/s` DRAM) | `103.9 tok/s` code / `59.3 tok/s` chat | `1,090.1 tok/s` code greedy (`1,191.9` steady, `613.1` sampled) / `694.2` chat greedy (`684.1` steady, `456.6` sampled) | `3,324` / `3,279` / `2,512` / `1,542 tok/s` (`450K`) | `9.32x` TTFT at `106K` (`5.11x` `32K` raw, `4.00x` `32K` chat) | `>100%` plain roof (`6.6x` code `x1`), `~85%+` FP8 WHT prefill | **9/9 PASS** (`179/200` MMLU, `17/17` grounded, `8/8` tools, `262K`/`460.8K` LC), `207/228 (90.8%)` quality, `104/104` CUDA contracts, 100% bit-exact | [`receipts/gb10x1/`](receipts/gb10x1/) ([`summary.json`](receipts/gb10x1/summary.json)) |
 | `1x Radeon AI PRO R9700` (`r9700x1`, `gfx1201`) | `default` (`hip`, `460,800` ctx, `i8_wht` KV, DFlash-2, vision) | `42.7 tok/s` (`636.4 GB/s` DRAM) | `196.8 tok/s` code / `128.7 tok/s` chat | `1,361.0 tok/s` code (`1,476.8` steady) / `1,149.3` chat (`1,129.1` steady) | `2,738` / `3,018` / `2,616` / `1,616 tok/s` (`460K`) | `6.99x` TTFT (`7,641/7,643` tok, `226 ms`) | `>100%` plain roof (`4.6x` code `x1`), `~96–101%` BF16 / `~59–68%` W4A8 prefill | **9/9 PASS** (`181/200` MMLU, `17/17` grounded, `8/8` tools, `262K`/`460.8K` LC), `207/228 (90.8%)` quality, `84/84` HIP contracts, 100% bit-exact | [`receipts/r9700x1/`](receipts/r9700x1/) ([`summary.json`](receipts/r9700x1/summary.json)) |
 
-Committed `release-v2` receipt bundles:
+Committed `release-v2` receipt bundles (the `gb10x1` `decode.json` and `prefill.json` files were refreshed on the patched tree `b91545b02f46` on 2026-12-25 and include the release-v2 main baseline and same-day main controls; `summary.json` was updated to the patched tree and refreshed decode/prefill numbers while carrying the unchanged kernel/contract/exactness/NVMe/gate/quality highlights from `05f5c7163d7a`; the rest of the `gb10x1` bundle and the `r9700x1` bundle remain the release-v2 main receipts, with fresh `r9700x1` decode/prefill receipts pending R9700 hardware):
 
 - **1x DGX Spark (`gb10x1`)**: [`summary.json`](receipts/gb10x1/summary.json), [`build.json`](receipts/gb10x1/build.json), [`contracts.json`](receipts/gb10x1/contracts.json), [`exactness.json`](receipts/gb10x1/exactness.json), [`nvme_restore.json`](receipts/gb10x1/nvme_restore.json), [`gate-default.json`](receipts/gb10x1/gate-default.json), [`soak.json`](receipts/gb10x1/soak.json), [`coding-acceptance.json`](receipts/gb10x1/coding-acceptance.json), [`opencode-torture.json`](receipts/gb10x1/opencode-torture.json), [`prefill.json`](receipts/gb10x1/prefill.json), [`decode.json`](receipts/gb10x1/decode.json), [`quality_suite.json`](receipts/gb10x1/quality_suite.json)
 - **1x Radeon AI PRO R9700 (`r9700x1`)**: [`summary.json`](receipts/r9700x1/summary.json), [`build-and-contracts.json`](receipts/r9700x1/build-and-contracts.json), [`exactness-and-nvme.json`](receipts/r9700x1/exactness-and-nvme.json), [`gate.json`](receipts/r9700x1/gate.json), [`soak.json`](receipts/r9700x1/soak.json), [`coding-acceptance.json`](receipts/r9700x1/coding-acceptance.json), [`opencode-torture.json`](receipts/r9700x1/opencode-torture.json), [`prefill-clean.json`](receipts/r9700x1/prefill-clean.json), [`decode-clean.json`](receipts/r9700x1/decode-clean.json), [`quality-suite.json`](receipts/r9700x1/quality-suite.json)
@@ -206,7 +208,7 @@ recipe soak --recipe recipes/muse-glimmer-nvfp4 --hardware gb10x1 default engine
 | --- | --- |
 | `run.sh`, `fetch.sh`, `setup.sh` | Self-contained one-command lifecycle CLI, SHA-256 weight fetcher, and CUDA/HIP patch+build script |
 | `recipes/muse-glimmer-nvfp4/recipe.toml` | Unified schema-2 recipe manifest (`gb10x1` CUDA + `r9700x1` HIP) |
-| `recipes/muse-glimmer-nvfp4/patches/` | 151 linear `release-v2` TensorFold patches (`c7c270d165` -> tree `05f5c7163d7a`) |
+| `recipes/muse-glimmer-nvfp4/patches/` | 153 linear `release-v2` + `#11109` + recipe-local TensorFold patches (`c7c270d165` -> tree `b91545b02f46`) |
 | `recipes/muse-glimmer-nvfp4/gates/` | Conformance profile, deterministic token hashes, and vision test fixture |
 | `recipes/muse-glimmer-nvfp4/config/weights.sha256` | Verified SHA-256 manifest for `meta-models/Muse-Glimmer-1.5-30B-NVFP4` |
 | `recipes/muse-glimmer-nvfp4/bench/` | Coding-workflow acceptance harness (Gates A–D) |

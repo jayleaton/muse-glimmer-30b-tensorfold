@@ -12,8 +12,8 @@ from tensorfold_testkit.gates import hashes
 
 RECIPE_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_BASE_REV = "c7c270d1652f30851310bdcef40ce1abda8afd3b"
-EXPECTED_TREE = "05f5c7163d7abebfc2f2e3addbdb4168c531fa81"
-EXPECTED_PATCH_COUNT = 151
+EXPECTED_TREE = "b91545b02f468d3abbdb1f1285ef66b84e2473ac"
+EXPECTED_PATCH_COUNT = 153
 
 
 class MuseGlimmerRecipeTests(unittest.TestCase):
