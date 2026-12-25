@@ -93,6 +93,8 @@ Folds `spark-prefill3` (fused QKVG + FP8 WHT Q2 prefill attention + Pair2/Last-K
 | `decode.chat.x16` (greedy / sampled) | 508.2 / 427.2 tok/s | **694.2 agg (684.1 steady) / 456.6 tok/s** | +36.6% / +6.9% |
 
 CUDA contracts: 104/104 kernels PASS Gates 1–5, 94/94 controls red, 0 limit problems. Quality suite: 207/228 (90.8%, 0 unscored).
+`recipe soak` (30 min, 4 workers): STABLE (7 probes, 605 requests, 0 errors, constant hashes, `memory_min_gib` 9.11 GiB).
+Coding acceptance (Gates A–D): 4/4 PASS. OpenCode (including live `opencode` CLI v1.18.31), prompt-cache/NVMe cold-restart, and vision torture: PASS.
 
 ---
 
@@ -132,6 +134,8 @@ Exact W4A16 runs on BF16/FP16 WMMA; W4A8 keeps NVFP4 weights exact (e2m1 is exac
 
 HIP contracts: 84/84 kernels PASS Gates 1–5, 48/48 controls red, 0 limit problems, 0 scratch spills.
 `recipe gate`: 9/9 PASS (including `hashes` 12/12 and `long_context` 262K/460.8K). Quality suite: 207/228 (90.8%, 0 unscored).
+`recipe soak` (25 min, 4 workers): STABLE (6 probes, 747 requests, 0 errors, constant hashes, `memory_min_gib` 1.04 GiB).
+Coding acceptance (Gates A–D): 4/4 PASS. OpenCode, prompt-cache/NVMe cold-restart (13.3x/7.1x exact parity), and vision torture: PASS.
 
 Fit: weights 17.40 GB (16.21 GiB) + NVFP4 assistant ~1.55 GiB leave ~12 GiB for KV and workspace: 128K fits easily
 (1.7 GB global KV); one 1M stream needs ~13 GiB in BF16, so 1M takes FP8/NVFP4 global KV or vision weights off-card.

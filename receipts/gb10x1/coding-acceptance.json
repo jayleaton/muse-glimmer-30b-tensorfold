@@ -1,0 +1,98 @@
+{
+ "schema": 1,
+ "verdict": "PASS",
+ "mock": false,
+ "model": "muse-glimmer",
+ "thresholds": {
+  "sessions": 2,
+  "prompt_tokens": 16384,
+  "spill_sessions": 2,
+  "spill_tokens": 8192,
+  "max_tokens": 512,
+  "timeout_s": 300.0,
+  "interleave_delay_s": 0.05,
+  "disconnect_after_s": 0.05,
+  "max_interleaved_ttft_s": 10.0,
+  "min_interleaved_decode_tps": 10.0,
+  "min_tiered_prefill_tps": 100.0,
+  "min_tiered_decode_tps": 15.0,
+  "require_parallel_tools": false,
+  "require_metrics": true,
+  "run_opencode": false,
+  "require_opencode": false
+ },
+ "gates": {
+  "tool_calling": {
+   "passed": true,
+   "duration_s": 5.611,
+   "turn1_calls": 1,
+   "valid_json_calls": 1,
+   "roundtrip_ok": true,
+   "parallel_calls": 2,
+   "opencode": {
+    "ran": false,
+    "status": "skipped"
+   },
+   "failures": []
+  },
+  "multi_chat": {
+   "passed": true,
+   "duration_s": 22.322,
+   "sessions_requested": 2,
+   "sessions_passed": 2,
+   "prompt_tokens_target": 16384,
+   "sessions": [
+    {
+     "slot": 0,
+     "prompt_tokens": 18958,
+     "ttft_s": 13.3468,
+     "decode_tps": 70.28,
+     "needle_ok": true
+    },
+    {
+     "slot": 1,
+     "prompt_tokens": 18958,
+     "ttft_s": 6.9788,
+     "decode_tps": 33.5,
+     "needle_ok": true
+    }
+   ],
+   "interleaved": {
+    "ok": true,
+    "ttft_s": 0.4426,
+    "decode_tps": 42.6
+   },
+   "disconnect_recovery_ok": true,
+   "failures": []
+  },
+  "nvme_kv": {
+   "passed": true,
+   "duration_s": 20.6,
+   "hot": {
+    "ok": true,
+    "prefill_tps": 3054.5,
+    "decode_tps": 74.08,
+    "ttft_s": 6.5582
+   },
+   "cold": {
+    "ok": true,
+    "prefill_tps": 95493.06,
+    "decode_tps": 74.85,
+    "ttft_s": 0.2098
+   },
+   "sha_match": true,
+   "failures": []
+  },
+  "observability": {
+   "passed": true,
+   "duration_s": 0.002,
+   "health_ok": true,
+   "health_path": "/health",
+   "models_ok": true,
+   "metrics_ok": true,
+   "metrics_prefix": "tensorfold:",
+   "metrics_count": 274,
+   "failures": []
+  }
+ }
+}

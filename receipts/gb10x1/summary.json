@@ -19,6 +19,9 @@
     "exactness.json",
     "nvme_restore.json",
     "gate-default.json",
+    "soak.json",
+    "coding-acceptance.json",
+    "opencode-torture.json",
     "prefill.json",
     "decode.json",
     "quality_suite.json"
@@ -107,6 +110,39 @@
       "chat.x16_greedy_agg": 694.2,
       "chat.x16_greedy_steady": 684.1,
       "chat.x16_sampled_agg_server": 456.6
+    },
+    "recipe_soak": {
+      "verdict": "STABLE",
+      "minutes": 30,
+      "workers": 4,
+      "probes": 7,
+      "requests": 605,
+      "errors": 0,
+      "check_fails": 0,
+      "cancelled": 88,
+      "hashes_constant": true,
+      "drained": true,
+      "canary": "391",
+      "cache_parity_passed": true,
+      "memory_min_gib": 9.11,
+      "temp_max_c": 85.0
+    },
+    "coding_acceptance": {
+      "verdict": "PASS",
+      "tool_calling": "PASS (5.61s, valid JSON, round-trip OK, 2 parallel calls)",
+      "multi_chat": "PASS (22.32s, 2/2 19K-tok needle recall, interleaved TTFT 0.443s @ 42.6 tok/s, disconnect recovery OK)",
+      "nvme_kv": "PASS (20.60s, sha_match=true, hot 3054.5/74.1 tok/s, tiered 95493.1/74.9 tok/s, 0.210s TTFT)",
+      "observability": "PASS (/health 200, /v1/models 200, /metrics 274 tensorfold: series)"
+    },
+    "opencode_cache_vision_torture": {
+      "verdict": "PASS",
+      "agentic_6turn_loop": "PASS (11.36s, 6 streaming tool turns, cached TTFT ~0.35s)",
+      "thinking_and_xgrammar": "PASS (6.85s, thinking math+tool, json_schema, required & named tool_choice)",
+      "concurrent_opencode_4way": "PASS (11.57s, 4/4 isolated multi-turn sessions, 0 leaks)",
+      "opencode_cli_probe": "PASS (opencode CLI v1.18.31, 2+ tool events, wrote & verified hello.txt)",
+      "prompt_cache_live": "PASS (104.28s, 20K RAM hit 30.6x speedup + sha_match, divergence clean, 6x 24K eviction replay sha_match, 6-way concurrent 6/6)",
+      "cold_restart_nvme_restore": "PASS (8.91s, 39935/44297 tokens restored from NVMe across cold server restart, exact parity on coding/tool/vision cases)",
+      "vision_torture": "PASS (32.17s, 5x shapes.png bit-identical SHA, 3 multi-res PNGs + 2-image turn, mixed image+tool+role=tool+2nd-image, 4-way concurrent vision+text, vision+cache 7.3x speedup + follow-up)"
     },
     "quality_suite": {
       "overall": {

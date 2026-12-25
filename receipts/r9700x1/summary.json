@@ -26,6 +26,9 @@
     "vision_and_structured_output": "PASS (vision drafted==plain exact; xgrammar json_schema + tool_choice=required valid; thinking_off honored)",
     "nvme_cold_restart_restore": "PASS (7641/7643 exact cached tokens restored from NVMe across cold server restart, 260 MiB in 226 ms, 6.99x engine TTFT speedup, exact token SHA fc43523fbce8)",
     "recipe_gate_suite": "PASS (9/9 PASS: conformance, hashes 12/12, cache_parity, long_context 262K/460.8K, nondeterminism 16/16, canary 3/3, mmlu 181/200, grounded 17/17 + 0/13 fabricated, tools 8/8)",
+    "recipe_soak_25m": "STABLE (6 probes, 747 requests, 0 errors, 0 check fails, 108 cancels/disconnects, constant hashes 26d3f3e6c652 / a9cc31a02596, cache_parity PASS, memory_min_gib 1.04, temp_max_c 99.0)",
+    "coding_acceptance_gates_a_d": "PASS (4/4 PASS: tool_calling 4.44s, multi_chat 22.79s 2/2 19K-tok recall + 0.479s interleaved TTFT @ 48.9 tok/s, nvme_kv 15.75s sha_match=true + 0.237s tiered restore, observability 277 tensorfold: series)",
+    "opencode_cache_vision_torture": "PASS (5/5 live suites 141.76s + cold-restart NVMe restore 5.31s: 6-turn agentic loop, thinking+xgrammar+forced tools, 4-way concurrent OpenCode, 20K RAM hit 37.7x + eviction replay 45.5x + 6-way cache pressure, cold-restart NVMe 13.3x/7.1x exact parity, 5x deterministic vision + multi-res + 2-image + image-tool-image + 4-way concurrent vision+text + vision-cache 8.9x)",
     "prefill_clean": "PASS (100% cold cached=0, 9/9 needles verified at 4K/32K/106K/460K)",
     "decode_clean": "PASS (x1/x16 code & chat measured, 0 failed, 0 unequal)",
     "quality_suite_228": "PASS (207/228 = 90.8%, gsm8k 94/100, mmlu 86/100, instructions 19/20, long_context 8/8, unscored 0)"
@@ -85,6 +88,9 @@
     "build-and-contracts.json",
     "exactness-and-nvme.json",
     "gate.json",
+    "soak.json",
+    "coding-acceptance.json",
+    "opencode-torture.json",
     "prefill-clean.json",
     "decode-clean.json",
     "quality-suite.json"
