@@ -140,7 +140,7 @@ Automated kit gate & soak summary (`recipe results receipts/*/gate*.json receipt
 | 2x AMD Radeon AI PRO R9700 + AMD Radeon Graphics | 300 W | pcie | TP=1 PP=1 | `default` | soak | STABLE | STABLE: 6 probes, 747 requests; probe hashes constant; failed requests 0 | [soak.json](receipts/r9700x1/soak.json) |
 <!-- recipe:results:end -->
 
-### Target Summary (`release-v2`, commit `fe8ac543d3`, tree `9653e173bbdd`)
+### Target Summary (`release-v2`, commit `fe8ac543d3`, tree `05f5c7163d7a`)
 
 | Target | Profile & Engine | Analytical Plain Decode Roof (`14.914 GB/tok`) | Single-Stream Drafted Decode (`x1`) | Concurrent Aggregate (`x16`) | Cold Prefill (`4K` / `32K` / `106K` / `450K–460K`) | NVMe Restore | `% of roof` | Gates & Quality | Receipts |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |
