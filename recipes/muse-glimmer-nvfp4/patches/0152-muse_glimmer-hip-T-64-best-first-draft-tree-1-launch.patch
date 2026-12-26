@@ -1,0 +1,1542 @@
+From 5f25b907f3bdbbee0b9926e9eea60b28a498e075 Mon Sep 17 00:00:00 2001
+From: Ruud Seydel <468526+ruuts@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 11:52:27 +0100
+Subject: [PATCH 152/153] muse_glimmer hip: T=64 best-first draft tree,
+ 1-launch KV compaction, and adaptive c1/c16 calibration
+
+Add best-first speculative tree verification (up to 64 rows / 63 draft nodes) to the native HIP Muse-Glimmer backend with depth-RoPE, 64-bit ancestor attention masks across BF16/i8_wht decode/verify/verifyQ8 kernels, and a 1-launch GPU KV compaction kernel for non-prefix accepted paths.
+
+Tune HIP DFlash-2 tree selection for both lone-stream and concurrent rounds:
+- Adaptive tree growth parameters in select_pool (lone: b=6, s=1.0, e=0.85; shared: b=4, s=1.5, e=0.6) with per-stream cap max(15, 256/N - 1) so c16 batches fit tightly in a single 256-row round.
+- Separate landing_shared calibration table so lone and shared tree acceptance distributions do not pollute each other, plus shared_cap=15 in drafter facts.
+- Raise Muse-Glimmer shortlist head from 81,920 to 98,304 rows (eliminates mid-stream widening on code/EN/NL).
+---
+ zig/kernels/hip/muse_glimmer/attention.hpp    | 63 +++++++++-----
+ .../hip/muse_glimmer/attention_abi.hpp        |  8 ++
+ .../hip/muse_glimmer/attention_merge_q8.hpp   | 13 +--
+ zig/kernels/hip/muse_glimmer/attention_q8.hpp |  9 +-
+ zig/kernels/hip/muse_glimmer/text.hip         | 64 +++++++++++++-
+ zig/kernels/hip/muse_glimmer/text_qk_row.hpp  |  6 +-
+ zig/src/core/lanes/draft_tree.zig             | 29 +++++--
+ zig/src/families/muse_glimmer/hip/draft.zig   |  2 +
+ zig/src/families/muse_glimmer/hip/engine.zig  | 73 ++++++++++++++--
+ zig/src/families/muse_glimmer/hip/kv.zig      | 85 +++++++++++++++++++
+ zig/src/families/muse_glimmer/hip/lanes.zig   | 67 +++++++++++++--
+ zig/src/families/muse_glimmer/hip/native.zig  |  3 +-
+ zig/src/families/muse_glimmer/hip/ops.zig     | 36 +++++++-
+ zig/src/families/muse_glimmer/hip/plan.zig    | 49 +++++++++--
+ zig/src/hip/launches/mg_attention.zig         | 46 ++++++++--
+ zig/src/hip/launches/mg_attention_q8.zig      | 10 ++-
+ zig/src/hip_serve/backend.zig                 | 20 +++--
+ zig/src/hip_serve/costs.zig                   | 29 +++++--
+ zig/src/hip_serve/draft/context.zig           |  5 +-
+ zig/src/hip_serve/draft/draft.zig             | 16 ++--
+ zig/src/hip_serve/draft/select_pool.zig       | 18 +++-
+ zig/src/hip_serve/draft/shortlist.zig         | 10 +--
+ 22 files changed, 559 insertions(+), 102 deletions(-)
+
+diff --git a/zig/kernels/hip/muse_glimmer/attention.hpp b/zig/kernels/hip/muse_glimmer/attention.hpp
+index ff1fb471c..9658e1545 100644
+--- a/zig/kernels/hip/muse_glimmer/attention.hpp
++++ b/zig/kernels/hip/muse_glimmer/attention.hpp
+@@ -75,15 +75,25 @@ __device__ __forceinline__ long long page_base(unsigned pg, unsigned count, int
+ 
+ __device__ __forceinline__ float sigmoid(float x) { return 1.f / (1.f + __expf(-x)); }
+ 
+-// The bf16 lanes of a V^T fragment whose keys k .. k + 7 lie in [lo, P]; the others read 0.
++__device__ __forceinline__ bool key_visible(int key, int lo, int P, int tbase, uint64_t tmask) {
++    if (key < lo || key > P) return false;
++    if (tmask && key >= tbase) {
++        const int d = key - tbase;
++        return d < 64 && ((tmask >> d) & 1ULL) != 0ULL;
++    }
++    return true;
++}
++
++// The bf16 lanes of a V^T fragment whose keys k .. k + 7 are visible; the others read 0.
+ template <class F>
+-__device__ __forceinline__ bf16x8 keep_keys(bf16x8 f, int k, int lo, int P) {
++__device__ __forceinline__ bf16x8 keep_keys(bf16x8 f, int k, int lo, int P, int tbase = 0, uint64_t tmask = 0ULL) {
+     if constexpr (F::keep_masked_v) return f;
+     u32x4 w = __builtin_bit_cast(u32x4, f);
+ #pragma unroll
+     for (int i = 0; i < 4; ++i) {
+         const int a = k + 2 * i;
+-        w[i] &= (a >= lo && a <= P ? 0xffffu : 0u) | (a + 1 >= lo && a + 1 <= P ? 0xffff0000u : 0u);
++        w[i] &= (key_visible(a, lo, P, tbase, tmask) ? 0xffffu : 0u) |
++                (key_visible(a + 1, lo, P, tbase, tmask) ? 0xffff0000u : 0u);
+     }
+     return __builtin_bit_cast(bf16x8, w);
+ }
+@@ -96,7 +106,7 @@ constexpr int kDs = 0x100, kVm = 0x020;
+ // read issued one key block ahead. A tile the row sees none of leaves m, l and o unchanged bit for bit.
+ template <bool PART, class F, int KM, CacheFmt C, class KF, class VF, class SF>
+ __device__ __forceinline__ void tile_step(const bf16x8 (&qf)[8], f32x8 (&o)[8], float& m, float& l, int k0, int lo, int P,
+-                                          float sl, KF kf, VF vf, SF sf) {
++                                          float sl, KF kf, VF vf, SF sf, int tbase = 0, uint64_t tmask = 0ULL) {
+     const int hi = (threadIdx.x & 31) >> 4;
+     decltype(vf(0, 0)) vc[8];
+ #pragma unroll
+@@ -124,7 +134,7 @@ __device__ __forceinline__ void tile_step(const bf16x8 (&qf)[8], f32x8 (&o)[8],
+ #pragma unroll
+             for (int i = 0; i < 8; ++i) {
+                 const int key = k0 + 16 * b + 8 * hi + i;
+-                if (key < lo || key > P) s[b][i] = -INFINITY;
++                if (!key_visible(key, lo, P, tbase, tmask)) s[b][i] = -INFINITY;
+             }
+     }
+     float tm = -INFINITY;
+@@ -160,7 +170,7 @@ __device__ __forceinline__ void tile_step(const bf16x8 (&qf)[8], f32x8 (&o)[8],
+ #pragma unroll
+                 for (int i = 0; i < 8; ++i) {
+                     const int key = k0 + 16 * b + 8 * hi + i;
+-                    if (key < lo || key > P) pv[i] = 0.f;  // an unwritten key's scale may be NaN
++                    if (!key_visible(key, lo, P, tbase, tmask)) pv[i] = 0.f;  // an unwritten key's scale may be NaN
+                 }
+             }
+             pf = pack8(pv);
+@@ -176,7 +186,7 @@ __device__ __forceinline__ void tile_step(const bf16x8 (&qf)[8], f32x8 (&o)[8],
+ #pragma unroll
+         for (int j = 0; j < 8; ++j) {
+             bf16x8 v = as_bf16<C>(vc[j]);
+-            if constexpr (PART) v = keep_keys<F>(v, k0 + 16 * b + 8 * hi, lo, P);
++            if constexpr (PART) v = keep_keys<F>(v, k0 + 16 * b + 8 * hi, lo, P, tbase, tmask);
+             o[j] = mma(v, pf, o[j]);
+         }
+         if (b < 3) {
+@@ -188,9 +198,11 @@ __device__ __forceinline__ void tile_step(const bf16x8 (&qf)[8], f32x8 (&o)[8],
+ 
+ template <class F, int KM, CacheFmt C, class KF, class VF, class SF = NoScale>
+ __device__ __forceinline__ void tile(const bf16x8 (&qf)[8], f32x8 (&o)[8], float& m, float& l, int k0, int lo, int P, float sl,
+-                                     KF kf, VF vf, SF sf = {}) {
+-    if (k0 >= lo && k0 + 63 <= P) tile_step<false, F, KM, C>(qf, o, m, l, k0, lo, P, sl, kf, vf, sf);
+-    else tile_step<true, F, KM, C>(qf, o, m, l, k0, lo, P, sl, kf, vf, sf);
++                                     KF kf, VF vf, SF sf = {}, int tbase = 0, uint64_t tmask = 0ULL) {
++    if (k0 >= lo && k0 + 63 <= P && (!tmask || k0 + 63 < tbase))
++        tile_step<false, F, KM, C>(qf, o, m, l, k0, lo, P, sl, kf, vf, sf);
++    else
++        tile_step<true, F, KM, C>(qf, o, m, l, k0, lo, P, sl, kf, vf, sf, tbase, tmask);
+ }
+ 
+ // The last tile a row at P reads; Exact reads through P, the drop control stops a tile short.
+@@ -202,12 +214,14 @@ __device__ __forceinline__ int last_tile(int P) {
+ // A tile with K from the staged LDS page and V^T straight from the V page at vbase.
+ template <CacheFmt C, class F, class A>
+ __device__ __forceinline__ void lds_tile(const A& a, const bf16x8 (&qf)[8], f32x8 (&o)[8], float& m, float& l, int k0, int lo, int P,
+-                                         const u32x4* sK, long long vbase, const u32x4* sS) {
++                                         const u32x4* sK, long long vbase, const u32x4* sS, int tbase = 0, uint64_t tmask = 0ULL) {
+     const int lane = threadIdx.x & 31;
+     const auto kf = [&](int b, int st) { return __builtin_bit_cast(bf16x8, sK[(8 * b + st) * 32 + lane]); };
+     const auto vf = [&](int b, int j) { return page_frag<C>(a.vpool, vbase, 4 * j + b); };
+-    if constexpr (C != CacheFmt::Bf16) tile<F, kDs, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, LdsScale{reinterpret_cast<const float*>(sS)});
+-    else tile<F, kDs, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf);
++    if constexpr (C != CacheFmt::Bf16)
++        tile<F, kDs, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, LdsScale{reinterpret_cast<const float*>(sS)}, tbase, tmask);
++    else
++        tile<F, kDs, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, NoScale{}, tbase, tmask);
+ }
+ 
+ __device__ __forceinline__ void load_q(const __bf16* q, int q_ld, int row, int kvh, bf16x8 (&qf)[8]) {
+@@ -501,7 +515,10 @@ template <class F, CacheFmt C>
+ __device__ __forceinline__ void decode(const DecodeArgs& a) {
+     const int row = blockIdx.z, kvh = blockIdx.y, wave = threadIdx.x >> 5;
+     const RowMeta mt = a.meta[row];
+-    const int P = mt.pos, lo = row_lo(P, a.window), Ck = chunk_keys(P, a.window);
++    const int P = mt.pos, rp = a.rope_pos ? a.rope_pos[row] : P;
++    const int lo = row_lo(rp, a.window), Ck = chunk_keys(P, a.window);
++    const int tbase = a.tree_base ? a.tree_base[row] : 0;
++    const uint64_t tmask = a.tree_mask ? a.tree_mask[row] : 0ULL;
+     const int j = blockIdx.x * 4 + wave;
+     const int c = lo / Ck + j;
+     if (c > P / Ck) return;
+@@ -519,8 +536,8 @@ __device__ __forceinline__ void decode(const DecodeArgs& a) {
+         const long long base = page_base(page_of(table, a.wrap, k0), a.count, kvh);
+         const auto kf = [&](int b, int s) { return as_bf16<C>(page_frag<C>(a.kpool, base, 8 * b + s)); };
+         const auto vf = [&](int b, int jj) { return page_frag<C>(a.vpool, base, 4 * jj + b); };
+-        if constexpr (C != CacheFmt::Bf16) tile<F, kVm, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, PoolScale{a.kscale + base / kD, a.vscale + base / kD});
+-        else tile<F, kVm, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf);
++        if constexpr (C != CacheFmt::Bf16) tile<F, kVm, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, PoolScale{a.kscale + base / kD, a.vscale + base / kD}, tbase, tmask);
++        else tile<F, kVm, C>(qf, o, m, l, k0, lo, P, a.scale_log2, kf, vf, NoScale{}, tbase, tmask);
+     }
+     store_partial(a, row, kvh, j, m, l, o);
+ }
+@@ -534,14 +551,17 @@ __device__ __forceinline__ void verify(const DecodeArgs& a) {
+     const int kvh = blockIdx.y, wave = threadIdx.x >> 5;
+     const int2 g = a.groups[blockIdx.z];
+     const RowMeta first = a.meta[g.x];
+-    const int glo = row_lo(first.pos, a.window);
++    const int glo = row_lo(a.tree_base ? a.tree_base[g.x] : first.pos, a.window);
+     const int plast = a.meta[g.x + g.y - 1].pos;
+     const int S = super_keys_for(a.window, plast);
+     const int sc = glo / S + blockIdx.x;
+     if (sc * S > plast) return;
+     const bool live = wave < g.y;
+     const int row = g.x + min(wave, g.y - 1);
+-    const int P = a.meta[row].pos, lo = row_lo(P, a.window), Ck = chunk_keys(P, a.window), tl = last_tile<F>(P);
++    const int P = a.meta[row].pos, rp = a.rope_pos ? a.rope_pos[row] : P;
++    const int lo = row_lo(rp, a.window), Ck = chunk_keys(P, a.window), tl = last_tile<F>(P);
++    const int tbase = a.tree_base ? a.tree_base[row] : 0;
++    const uint64_t tmask = a.tree_mask ? a.tree_mask[row] : 0ULL;
+     const unsigned* table = a.tables + static_cast<long long>(first.seq) * a.table_ld;
+     bf16x8 qf[8];
+     load_q(a.q, a.q_ld, row, kvh, qf);
+@@ -575,7 +595,7 @@ __device__ __forceinline__ void verify(const DecodeArgs& a) {
+             }
+             cur = k0 / Ck;
+         }
+-        if (t <= tl) lds_tile<C, F>(a, qf, o, m, l, k0, lo, P, sK, vbase, sS);
++        if (t <= tl) lds_tile<C, F>(a, qf, o, m, l, k0, lo, P, sK, vbase, sS, tbase, tmask);
+     }
+     if (cur >= 0) store_partial(a, row, kvh, cur - lo / Ck, m, l, o);
+ }
+@@ -588,8 +608,9 @@ template <class F, bool WHT = false>
+ __device__ __forceinline__ void merge(const MergeArgs& a) {
+     __shared__ float smax[4], sl[4], so[4][kD];
+     const int h = blockIdx.x, row = blockIdx.y, d = threadIdx.x & 127, gq = threadIdx.x >> 7;
+-    const int P = a.meta[row].pos;
+-    const int n = row_chunks(P, a.window) - (F::merge_drop_last ? 1 : 0);
++    const int P = a.meta[row].pos, rp = a.rope_pos ? a.rope_pos[row] : P;
++    const int Ck = chunk_keys(P, a.window);
++    const int n = (P / Ck - row_lo(rp, a.window) / Ck + 1) - (F::merge_drop_last ? 1 : 0);
+     const long long slot = (static_cast<long long>(row) * kHeads + h) * a.max_chunks;
+     float M = -INFINITY;
+     for (int j = gq; j < n; j += 4) M = fmaxf(M, a.part_ml[(slot + j) * 2]);
+diff --git a/zig/kernels/hip/muse_glimmer/attention_abi.hpp b/zig/kernels/hip/muse_glimmer/attention_abi.hpp
+index 35002e221..6523cb296 100644
+--- a/zig/kernels/hip/muse_glimmer/attention_abi.hpp
++++ b/zig/kernels/hip/muse_glimmer/attention_abi.hpp
+@@ -60,6 +60,9 @@ struct DecodeArgs {
+     int window, max_chunks;
+     float scale_log2;
+     int pad;
++    const uint64_t* tree_mask;  // optional [rows]: ancestor bitmask relative to tree_base[row] (null: causal chain)
++    const int* tree_base;       // optional [rows]: tree root KV slot p0
++    const int* rope_pos;        // optional [rows]: logical RoPE position (null: meta[row].pos)
+ };
+ 
+ struct MergeArgs {
+@@ -69,6 +72,7 @@ struct MergeArgs {
+     const __bf16* gate;  // optional [rows][g_ld]
+     __bf16* out;         // [rows][o_ld]
+     int g_ld, o_ld, window, max_chunks;
++    const int* rope_pos;  // optional [rows]: logical RoPE position for tree chunk count
+ };
+ 
+ struct MergeQ8Args {
+@@ -79,6 +83,7 @@ struct MergeQ8Args {
+     uint8_t* xq;         // [rows][4096] e4m3
+     float* xsc;          // [16][rows] f32 block-256 scales
+     int g_ld, window, max_chunks, rows;
++    const int* rope_pos;  // optional [rows]: logical RoPE position for tree chunk count
+ };
+ 
+ struct DecodeQ8Args {
+@@ -97,6 +102,9 @@ struct DecodeQ8Args {
+     unsigned count;
+     int window, rows;
+     float scale_log2;
++    const uint64_t* tree_mask;  // optional [rows]: ancestor bitmask relative to tree_base[row] (null: causal chain)
++    const int* tree_base;       // optional [rows]: tree root KV slot p0
++    const int* rope_pos;        // optional [rows]: logical RoPE position (null: meta[row].pos)
+ };
+ 
+ struct KvWriteArgs {
+diff --git a/zig/kernels/hip/muse_glimmer/attention_merge_q8.hpp b/zig/kernels/hip/muse_glimmer/attention_merge_q8.hpp
+index 3e6478e2a..446a8760b 100644
+--- a/zig/kernels/hip/muse_glimmer/attention_merge_q8.hpp
++++ b/zig/kernels/hip/muse_glimmer/attention_merge_q8.hpp
+@@ -12,11 +12,12 @@ __device__ __forceinline__ float bf16_bits_to_f32(uint16_t b) {
+ // One wave (32 lanes) merges one head (128 dims = 4 contiguous floats/lane), optional 0-LDS WHT-128 and sigmoid gate.
+ template <class F, bool WHT>
+ __device__ __forceinline__ void merge_head4(const float* part_o, const float* part_ml, const RowMeta* meta,
+-                                            const __bf16* gate, int g_ld, int window, int max_chunks, int row, int h,
+-                                            int lane, float (&v)[4]) {
++                                            const int* rope_pos, const __bf16* gate, int g_ld, int window,
++                                            int max_chunks, int row, int h, int lane, float (&v)[4]) {
+     const int d0 = lane * 4;
+-    const int P = meta[row].pos;
+-    const int n = row_chunks(P, window) - (F::merge_drop_last ? 1 : 0);
++    const int P = meta[row].pos, rp = rope_pos ? rope_pos[row] : P;
++    const int Ck = chunk_keys(P, window);
++    const int n = (P / Ck - row_lo(rp, window) / Ck + 1) - (F::merge_drop_last ? 1 : 0);
+     const long long slot = (static_cast<long long>(row) * kHeads + h) * max_chunks;
+     v[0] = 0.f;
+     v[1] = 0.f;
+@@ -97,7 +98,7 @@ template <class F, bool WHT = false>
+ __device__ __forceinline__ void merge128(const MergeArgs& a) {
+     const int h = blockIdx.x, row = blockIdx.y, lane = threadIdx.x;
+     float v[4];
+-    merge_head4<F, WHT>(a.part_o, a.part_ml, a.meta, a.gate, a.g_ld, a.window, a.max_chunks, row, h, lane, v);
++    merge_head4<F, WHT>(a.part_o, a.part_ml, a.meta, a.rope_pos, a.gate, a.g_ld, a.window, a.max_chunks, row, h, lane, v);
+     __bf16 ov[4];
+ #pragma unroll
+     for (int k = 0; k < 4; ++k) ov[k] = static_cast<__bf16>(v[k]);
+@@ -113,7 +114,7 @@ __device__ __forceinline__ void merge256_q8(const MergeQ8Args& a) {
+     const int hl = threadIdx.x >> 5, lane = threadIdx.x & 31;
+     const int h = blk * 2 + hl, d0 = lane * 4;
+     float v[4];
+-    merge_head4<F, WHT>(a.part_o, a.part_ml, a.meta, a.gate, a.g_ld, a.window, a.max_chunks, row, h, lane, v);
++    merge_head4<F, WHT>(a.part_o, a.part_ml, a.meta, a.rope_pos, a.gate, a.g_ld, a.window, a.max_chunks, row, h, lane, v);
+     __shared__ float smax[2];
+     float amax = fmaxf(fmaxf(fabsf(v[0]), fabsf(v[1])), fmaxf(fabsf(v[2]), fabsf(v[3])));
+ #pragma unroll
+diff --git a/zig/kernels/hip/muse_glimmer/attention_q8.hpp b/zig/kernels/hip/muse_glimmer/attention_q8.hpp
+index 17f612317..5d4c8aca9 100644
+--- a/zig/kernels/hip/muse_glimmer/attention_q8.hpp
++++ b/zig/kernels/hip/muse_glimmer/attention_q8.hpp
+@@ -123,11 +123,14 @@ __device__ __forceinline__ void verify_q8(const DecodeQ8Args& a) {
+     const int kvh = blockIdx.y, wave = threadIdx.x >> 5;
+     const int2 g = a.groups[blockIdx.z];
+     const RowMeta first = a.meta[g.x];
+-    const int glo = row_lo(first.pos, a.window);
++    const int glo = row_lo(a.tree_base ? a.tree_base[g.x] : first.pos, a.window);
+     const int plast = a.meta[g.x + g.y - 1].pos;
+     const bool live = wave < g.y;
+     const int row = g.x + min(wave, g.y - 1);
+-    const int P = a.meta[row].pos, lo = row_lo(P, a.window), tl = last_tile<F>(P);
++    const int P = a.meta[row].pos, rp = a.rope_pos ? a.rope_pos[row] : P;
++    const int lo = row_lo(rp, a.window), tl = last_tile<F>(P);
++    const int tbase = a.tree_base ? a.tree_base[row] : 0;
++    const uint64_t tmask = a.tree_mask ? a.tree_mask[row] : 0ULL;
+     const unsigned* table = a.tables + static_cast<long long>(first.seq) * a.table_ld;
+     bf16x8 qf[8];
+     load_q(a.q, a.q_ld, row, kvh, qf);
+@@ -150,7 +153,7 @@ __device__ __forceinline__ void verify_q8(const DecodeQ8Args& a) {
+         }
+         const int k0 = t * 64;
+         if (!live || k0 + 63 < lo || k0 > P || t > tl) continue;
+-        lds_tile<C, F>(a, qf, o, m, l, k0, lo, P, sK, vbase, sS);
++        lds_tile<C, F>(a, qf, o, m, l, k0, lo, P, sK, vbase, sS, tbase, tmask);
+     }
+     if (live) store_q8_1chunk<C == CacheFmt::I8>(a, row, kvh, o, m, l);
+ }
+diff --git a/zig/kernels/hip/muse_glimmer/text.hip b/zig/kernels/hip/muse_glimmer/text.hip
+index 45e38e55a..0c06f223a 100644
+--- a/zig/kernels/hip/muse_glimmer/text.hip
++++ b/zig/kernels/hip/muse_glimmer/text.hip
+@@ -579,9 +579,10 @@ struct QkKvArgs {
+     int table_ld, wrap;
+     unsigned count;
+     int rows;
++    const int* rope_pos;  // optional [rows]: logical RoPE position (null: meta[row].x)
+ };
+ 
+-__device__ __forceinline__ void qk_head_w32(const B* q, const B* k, const int2* meta, const float* inv,
++__device__ __forceinline__ void qk_head_w32(const B* q, const B* k, const int2* meta, const int* rope_pos, const float* inv,
+                                             float qk_scale, float eps, int rows, int& row, int& h, bool& is_q,
+                                             long long& base_at, int2& mt, float& v0, float& v1, float& v2, float& v3) {
+     const int lane = threadIdx.x & 31, g = blockIdx.x * 4 + (threadIdx.x >> 5), q_total = rows * 32;
+@@ -597,7 +598,8 @@ __device__ __forceinline__ void qk_head_w32(const B* q, const B* k, const int2*
+     const float inv_rms = rsqrtf(total / kHeadDim + eps), qks = is_q ? qk_scale : 1.f;
+     v0 = (v0 * inv_rms) * qks; v1 = (v1 * inv_rms) * qks; v2 = (v2 * inv_rms) * qks; v3 = (v3 * inv_rms) * qks;
+     if (inv) {
+-        const float f0 = static_cast<float>(mt.x) * inv[lane], f1 = static_cast<float>(mt.x) * inv[lane + 32];
++        const int rpos = rope_pos ? rope_pos[row] : mt.x;
++        const float f0 = static_cast<float>(rpos) * inv[lane], f1 = static_cast<float>(rpos) * inv[lane + 32];
+         const float c0 = cosf(f0), sn0 = sinf(f0), c1 = cosf(f1), sn1 = sinf(f1);
+         const float o0 = v0 * c0 - v2 * sn0, o2 = v2 * c0 + v0 * sn0;
+         const float o1 = v1 * c1 - v3 * sn1, o3 = v3 * c1 + v1 * sn1;
+@@ -609,7 +611,7 @@ extern "C" __global__ void __launch_bounds__(kHeadDim) tf_mg_qk_kv(QkKvArgs a) {
+     const int lane = threadIdx.x & 31;
+     if (blockIdx.x * 4 + (threadIdx.x >> 5) >= a.rows * (32 + kKvHeads)) return;
+     int row, h; bool is_q; long long base_at; int2 mt; float v0, v1, v2, v3;
+-    qk_head_w32(a.q, a.k, a.meta, a.inv, a.qk_scale, a.eps, a.rows, row, h, is_q, base_at, mt, v0, v1, v2, v3);
++    qk_head_w32(a.q, a.k, a.meta, a.rope_pos, a.inv, a.qk_scale, a.eps, a.rows, row, h, is_q, base_at, mt, v0, v1, v2, v3);
+     if (is_q) {
+         B* dst = a.q_out + base_at;
+         dst[lane] = B(v0); dst[lane + 32] = B(v1); dst[lane + 64] = B(v2); dst[lane + 96] = B(v3);
+@@ -674,13 +676,14 @@ struct QkKvI8Args {
+     int table_ld, wrap;
+     unsigned count;
+     int rows;
++    const int* rope_pos;  // optional [rows]: logical RoPE position (null: meta[row].x)
+ };
+ 
+ extern "C" __global__ void __launch_bounds__(kHeadDim) tf_mg_qk_kv_i8_wht(QkKvI8Args a) {
+     const int lane = threadIdx.x & 31;
+     if (blockIdx.x * 4 + (threadIdx.x >> 5) >= a.rows * (32 + kKvHeads)) return;
+     int row, h; bool is_q; long long base_at; int2 mt; float v0, v1, v2, v3;
+-    qk_head_w32(a.q, a.k, a.meta, a.inv, a.qk_scale, a.eps, a.rows, row, h, is_q, base_at, mt, v0, v1, v2, v3);
++    qk_head_w32(a.q, a.k, a.meta, a.rope_pos, a.inv, a.qk_scale, a.eps, a.rows, row, h, is_q, base_at, mt, v0, v1, v2, v3);
+     fwht128_w32(v0, v1, v2, v3, lane);
+     if (is_q) {
+         B* dst = a.q_out + base_at;
+@@ -713,6 +716,59 @@ extern "C" __global__ void __launch_bounds__(kHeadDim) tf_mg_qk_kv_i8_wht(QkKvI8
+     if (lane == 0) a.vscale[base / kHeadDim + slot] = vamax / 127.f;
+ }
+ 
++// Non-prefix tree KV compaction: copies up to 32 accepted slots src[j] -> dst[j] in ascending order across all layers.
++struct KvCompactArgs {
++    const uint64_t* kpools;
++    const uint64_t* vpools;
++    const uint64_t* kscales;
++    const uint64_t* vscales;
++    const unsigned* table;
++    int wrap;
++    unsigned count;
++    int moves;
++    int pad;
++    int dst[32];
++    int src[32];
++};
++
++extern "C" __global__ void __launch_bounds__(kHeadDim) tf_mg_kv_compact_bf16(KvCompactArgs a) {
++    const int layer = blockIdx.x, kvh = blockIdx.y, t = threadIdx.x;
++    B* kp = reinterpret_cast<B*>(a.kpools[layer]);
++    B* vp = reinterpret_cast<B*>(a.vpools[layer]);
++    for (int j = 0; j < a.moves; ++j) {
++        const int sp = a.src[j], dp = a.dst[j];
++        int spg = sp >> 6, dpg = dp >> 6;
++        if (a.wrap > 0) { spg %= a.wrap; dpg %= a.wrap; }
++        const long long sbase = (static_cast<long long>(kvh) * a.count + a.table[spg]) * (64 * kHeadDim);
++        const long long dbase = (static_cast<long long>(kvh) * a.count + a.table[dpg]) * (64 * kHeadDim);
++        const int sslot = sp & 63, dslot = dp & 63;
++        kp[dbase + kv_k_at(dslot, t)] = kp[sbase + kv_k_at(sslot, t)];
++        vp[dbase + kv_v_at(dslot, t)] = vp[sbase + kv_v_at(sslot, t)];
++    }
++}
++
++extern "C" __global__ void __launch_bounds__(kHeadDim) tf_mg_kv_compact_i8(KvCompactArgs a) {
++    const int layer = blockIdx.x, kvh = blockIdx.y, t = threadIdx.x;
++    int8_t* kp = reinterpret_cast<int8_t*>(a.kpools[layer]);
++    int8_t* vp = reinterpret_cast<int8_t*>(a.vpools[layer]);
++    float* ks = reinterpret_cast<float*>(a.kscales[layer]);
++    float* vs = reinterpret_cast<float*>(a.vscales[layer]);
++    for (int j = 0; j < a.moves; ++j) {
++        const int sp = a.src[j], dp = a.dst[j];
++        int spg = sp >> 6, dpg = dp >> 6;
++        if (a.wrap > 0) { spg %= a.wrap; dpg %= a.wrap; }
++        const long long sbase = (static_cast<long long>(kvh) * a.count + a.table[spg]) * (64 * kHeadDim);
++        const long long dbase = (static_cast<long long>(kvh) * a.count + a.table[dpg]) * (64 * kHeadDim);
++        const int sslot = sp & 63, dslot = dp & 63;
++        kp[dbase + kv_k_at(dslot, t)] = kp[sbase + kv_k_at(sslot, t)];
++        vp[dbase + kv_v_at(dslot, t)] = vp[sbase + kv_v_at(sslot, t)];
++        if (t == 0) {
++            ks[dbase / kHeadDim + dslot] = ks[sbase / kHeadDim + sslot];
++            vs[dbase / kHeadDim + dslot] = vs[sbase / kHeadDim + sslot];
++        }
++    }
++}
++
+ extern "C" __global__ void __launch_bounds__(kThreads) tf_mg_snap_copy(uint8_t* stage, mg_text::SnapCopyBatch b) {
+     mg_text::snap_copy_block(stage, b);
+ }
+diff --git a/zig/kernels/hip/muse_glimmer/text_qk_row.hpp b/zig/kernels/hip/muse_glimmer/text_qk_row.hpp
+index 6f8869dde..1e686c0b2 100644
+--- a/zig/kernels/hip/muse_glimmer/text_qk_row.hpp
++++ b/zig/kernels/hip/muse_glimmer/text_qk_row.hpp
+@@ -28,7 +28,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) tf_mg_qk_kv_row(QkKvArgs
+     const int2 mt = a.meta[row];
+     if (a.inv) {
+         if (tid < 64) {
+-            const float f = static_cast<float>(mt.x) * a.inv[tid];
++            const int rpos = a.rope_pos ? a.rope_pos[row] : mt.x;
++            const float f = static_cast<float>(rpos) * a.inv[tid];
+             rc[tid] = cosf(f);
+             rs[tid] = sinf(f);
+         }
+@@ -107,7 +108,8 @@ extern "C" __global__ void __launch_bounds__(kThreads) tf_mg_qk_kv_i8_wht_row(Qk
+     const int2 mt = a.meta[row];
+     if (a.inv) {
+         if (tid < 64) {
+-            const float f = static_cast<float>(mt.x) * a.inv[tid];
++            const int rpos = a.rope_pos ? a.rope_pos[row] : mt.x;
++            const float f = static_cast<float>(rpos) * a.inv[tid];
+             rc[tid] = cosf(f);
+             rs[tid] = sinf(f);
+         }
+diff --git a/zig/src/core/lanes/draft_tree.zig b/zig/src/core/lanes/draft_tree.zig
+index dec89ed95..c13f54eec 100644
+--- a/zig/src/core/lanes/draft_tree.zig
++++ b/zig/src/core/lanes/draft_tree.zig
+@@ -23,6 +23,13 @@ pub const Layout = struct { words: usize = lp_words, ids: usize = 2, logits: usi
+ /// A backend's rows apart (HIP's downloads): ids and f32 logits `topk` a row, f32 selector projections `rank` a row.
+ pub const Apart = struct { ids: []const u32, logits: []const f32, projected: []const f32 };
+ 
++/// Tunable tree growth parameters (defaults match upstream DFlash2/DSpine).
++pub const TreeParams = struct {
++    branch: usize = branch,
++    scale: f64 = scale,
++    edge_weight: f64 = edge_weight,
++};
++
+ /// A hold's rows: each row's logprob words (ids, then logits at lp_top), its selector projection, the codebooks.
+ pub const Candidates = struct {
+     words: []const u8 = &.{},
+@@ -40,6 +47,8 @@ pub const Candidates = struct {
+     apart: ?Apart = null, // the rows apart instead of `words` and `projected`
+     // Precomputed f32 [row][sender][candidate] selector edges (row 0 uses sender 0).
+     edges: ?[]const f32 = null,
++    // Best-first tree hyperparameters (defaults: branch=4, scale=1.5, edge_weight=0.6).
++    tree: TreeParams = .{},
+ };
+ 
+ /// Row `r`'s candidate row buffers and top-k width fit the candidate layout before any read.
+@@ -303,6 +312,8 @@ fn logitAt(c: Candidates, r: usize, j: usize) f32 {
+ fn chancesAfter(c: Candidates, r: usize, pred: u32, out: *[lp_top]f64) !void {
+     try checkRow(c, r);
+     const row = if (c.table) tableRow(c, r, pred) else null;
++    const ew = c.tree.edge_weight;
++    const sc = c.tree.scale;
+     var most: f64 = -std.math.inf(f64);
+     if (!c.table and c.edges == null and c.rank > 0 and c.rank <= 512) {
+         const rank = c.rank;
+@@ -349,7 +360,7 @@ fn chancesAfter(c: Candidates, r: usize, pred: u32, out: *[lp_top]f64) !void {
+         }
+         for (0..c.topk) |jj| {
+             if (!std.math.isFinite(edges[jj])) return error.ProposalNonfinite;
+-            const v = drawn(c, r, ids_r[jj], unaries[jj] + edge_weight * edges[jj]) / scale;
++            const v = drawn(c, r, ids_r[jj], unaries[jj] + ew * edges[jj]) / sc;
+             if (std.math.isNan(v) or v == std.math.inf(f64)) return error.ProposalNonfinite;
+             out[jj] = v;
+             most = @max(most, v);
+@@ -360,15 +371,15 @@ fn chancesAfter(c: Candidates, r: usize, pred: u32, out: *[lp_top]f64) !void {
+             const u: f64 = logitAt(c, r, j);
+             const edge = er[j];
+             if (std.math.isNan(u) or u == std.math.inf(f64) or !std.math.isFinite(edge)) return error.ProposalNonfinite;
+-            const v = drawn(c, r, idAt(c, r, j), u + edge_weight * @as(f64, edge)) / scale;
++            const v = drawn(c, r, idAt(c, r, j), u + ew * @as(f64, edge)) / sc;
+             if (std.math.isNan(v) or v == std.math.inf(f64)) return error.ProposalNonfinite;
+             out[j] = v;
+             most = @max(most, v);
+         }
+     } else {
+         for (0..c.topk) |j| {
+-            const s = try score(c, r, pred, row, j, edge_weight);
+-            const v = drawn(c, r, idAt(c, r, j), s) / @as(f64, if (c.table) 1 else scale);
++            const s = try score(c, r, pred, row, j, ew);
++            const v = drawn(c, r, idAt(c, r, j), s) / @as(f64, if (c.table) 1 else sc);
+             if (std.math.isNan(v) or v == std.math.inf(f64)) return error.ProposalNonfinite;
+             out[j] = v;
+             most = @max(most, v);
+@@ -417,8 +428,9 @@ fn growImpl(
+     trace: if (traced) *GrowTrace else void,
+ ) !usize {
+     const Open = struct { cost: f64, parent: i32, token: u32, row: usize, own: f64 };
++    const br = @max(@as(usize, 1), @min(@as(usize, 12), c.tree.branch));
+ 
+-    var open: [branch * (most_window + 1)]Open = undefined;
++    var open: [12 * (most_window + 1)]Open = undefined;
+     var n_open: usize = 0;
+     var count: usize = 0;
+     var pred = pending;
+@@ -437,7 +449,7 @@ fn growImpl(
+                     return v[a] > v[b] or (v[a] == v[b] and a < b);
+                 }
+             }.more);
+-            for (order[0..@min(branch, c.topk)]) |j| {
++            for (order[0..@min(br, c.topk)]) |j| {
+                 if (!std.math.isFinite(lc[j]) or n_open == open.len) break;
+                 open[n_open] = .{ .cost = path - lc[j], .parent = parent, .token = idAt(c, row, j), .row = row, .own = lc[j] };
+                 if (comptime traced) {
+@@ -535,7 +547,8 @@ test "best first: a node's children follow it, the cheapest open node first, cha
+ }
+ 
+ fn expectGrowTrace(comptime most_window: usize, c: Candidates, pending: u32, rows: usize, most: usize, capture: *const GrowTrace) !void {
+-    var open: [branch * (most_window + 1)]GrowNode = undefined;
++    const br = @max(@as(usize, 1), @min(@as(usize, 12), c.tree.branch));
++    var open: [12 * (most_window + 1)]GrowNode = undefined;
+     var n_open: usize = 0;
+     var count: usize = 0;
+     var event: usize = 0;
+@@ -554,7 +567,7 @@ fn expectGrowTrace(comptime most_window: usize, c: Candidates, pending: u32, row
+                     return v[a] > v[b] or (v[a] == v[b] and a < b);
+                 }
+             }.more);
+-            for (order[0..@min(branch, c.topk)]) |j| {
++            for (order[0..@min(br, c.topk)]) |j| {
+                 if (!std.math.isFinite(lc[j]) or n_open == open.len) break;
+                 const inserted: GrowNode = .{ .sequence = @intCast(event), .cost = path - lc[j], .parent = parent, .token = idAt(c, row, j), .row = row, .own = lc[j] };
+                 try std.testing.expect(event < capture.len);
+diff --git a/zig/src/families/muse_glimmer/hip/draft.zig b/zig/src/families/muse_glimmer/hip/draft.zig
+index 7b94e44f8..e8c048436 100644
+--- a/zig/src/families/muse_glimmer/hip/draft.zig
++++ b/zig/src/families/muse_glimmer/hip/draft.zig
+@@ -169,6 +169,8 @@ pub const Taps = struct {
+             .taps = &t.spec,
+             .graphs = t.e.graphs_on,
+             .prior = &prior,
++            // Best-first draft trees up to 63 nodes (64 verify rows; override via TF_DRAFT_NODES / TF_NO_TREES).
++            .tree_nodes = 63,
+             // the assistant's noise block is always 16 rows: a shorter one changes even its first drafts
+             .full_block = true,
+         };
+diff --git a/zig/src/families/muse_glimmer/hip/engine.zig b/zig/src/families/muse_glimmer/hip/engine.zig
+index 9c1a7e17c..2371fced9 100644
+--- a/zig/src/families/muse_glimmer/hip/engine.zig
++++ b/zig/src/families/muse_glimmer/hip/engine.zig
+@@ -30,6 +30,8 @@ pub const Segment = struct {
+     slot: usize,
+     tokens: []const u32,
+     p0: usize,
++    /// Optional tree parent links [tokens.len] (-1 at root, 0 <= parents[r] < r); null: linear chain.
++    parents: ?[]const i32 = null,
+     /// Image rows (bf16 [n, hidden], already normed) replacing placeholder rows after the embedding norm.
+     splice: ?Splice = null,
+ };
+@@ -386,12 +388,53 @@ pub const Engine = struct {
+             e.meta_used[idx] = true;
+             return;
+         }
++        var any_tree = false;
++        for (segments) |s| if (s.parents != null) {
++            any_tree = true;
++            break;
++        };
++        if (any_tree) {
++            var off: usize = 0;
++            for (segments) |s| {
++                const n_seg = s.tokens.len;
++                if (n_seg > 64) return error.Invalid;
++                var depths: [64]usize = undefined;
++                var masks: [64]u64 = undefined;
++                if (s.parents) |ps| {
++                    if (ps.len != n_seg or ps[0] != -1) return error.Invalid;
++                    depths[0] = 0;
++                    masks[0] = 1;
++                    for (1..n_seg) |r| {
++                        const p = ps[r];
++                        if (p < 0 or p >= @as(i32, @intCast(r))) return error.Invalid;
++                        const pu: usize = @intCast(p);
++                        depths[r] = depths[pu] + 1;
++                        masks[r] = masks[pu] | (@as(u64, 1) << @intCast(r));
++                    }
++                } else {
++                    for (0..n_seg) |r| {
++                        depths[r] = r;
++                        masks[r] = if (r == 63) std.math.maxInt(u64) else (@as(u64, 1) << @intCast(r + 1)) - 1;
++                    }
++                }
++                for (0..n_seg) |r| {
++                    m.rope_pos[off + r] = @intCast(s.p0 + depths[r]);
++                    m.tree_base[off + r] = @intCast(s.p0);
++                    m.tree_mask[off + r] = masks[r];
++                }
++                off += n_seg;
++            }
++        }
+         const n = try attn.buildGroups(m.rows[0..rows], m.groups);
+-        e.round = .{ .groups = @intCast(n), .verify = n < rows };
+-        e.round.chunks, e.round.supers, e.round.max_group = plan.plansFor(m.rows[0..rows], m.groups[0..n]);
++        e.round = .{ .groups = @intCast(n), .verify = n < rows, .tree = any_tree };
++        e.round.chunks, e.round.supers, e.round.max_group = if (any_tree)
++            plan.plansForTree(m.rows[0..rows], m.rope_pos[0..rows], m.tree_base[0..rows], m.groups[0..n])
++        else
++            plan.plansFor(m.rows[0..rows], m.groups[0..n]);
+         e.round.split = rows * @max(e.round.chunks[0], e.round.chunks[1]) > Scratch.units(e.window);
+         if (e.round.split) e.round.subs = try plan.splitRound(m.rows[0..rows], m.groups[0..n], Scratch.units(e.window), &e.round.parts);
+-        try check(&e.driver, e.driver.api.hipMemcpyHtoDAsync(@ptrFromInt(d.rmeta), h, Scratch.round_meta_groups + n * 8, e.stream.handle));
++        const copy_len = if (any_tree) Scratch.round_meta_tree_mask + rows * 8 else Scratch.round_meta_groups + n * 8;
++        try check(&e.driver, e.driver.api.hipMemcpyHtoDAsync(@ptrFromInt(d.rmeta), h, copy_len, e.stream.handle));
+         try check(&e.driver, e.driver.api.hipEventRecord(e.meta_done[idx], e.stream.handle));
+         e.meta_used[idx] = true;
+     }
+@@ -405,9 +448,10 @@ pub const Engine = struct {
+         const cfg = &e.w.config;
+         const tables = if (at) |slot| e.kv.promptRow(kind, slot) else e.kv.table(kind);
+         const table_ld: c_int = @intCast(if (at != null and kind == .ring) e.kv.plan.wide else e.kv.plan.ld(kind));
++        const rp = if (!prompt and e.round.tree) ma.rope_pos else 0;
+         switch (pool.cache) {
+-            .bf16 => return e.ops.qkKv(e.stream, .{ .q = d.q, .k = d.k, .v = d.v, .meta = ma.meta, .inv = inv, .q_out = d.qn, .tables = tables, .kpool = pool.k, .vpool = pool.v, .qk_scale = cfg.qk_scale_factor, .eps = cfg.rms_norm_eps, .table_ld = table_ld, .wrap = @intCast(pool.wrap), .count = pool.count }, rows),
+-            .i8_wht => return e.ops.qkKvI8Wht(e.stream, .{ .q = d.q, .k = d.k, .v = d.v, .meta = ma.meta, .inv = inv, .q_out = d.qn, .tables = tables, .kpool = pool.k, .vpool = pool.v, .kscale = pool.kscale, .vscale = pool.vscale, .qk_scale = cfg.qk_scale_factor, .eps = cfg.rms_norm_eps, .table_ld = table_ld, .wrap = @intCast(pool.wrap), .count = pool.count }, rows),
++            .bf16 => return e.ops.qkKv(e.stream, .{ .q = d.q, .k = d.k, .v = d.v, .meta = ma.meta, .inv = inv, .q_out = d.qn, .tables = tables, .kpool = pool.k, .vpool = pool.v, .qk_scale = cfg.qk_scale_factor, .eps = cfg.rms_norm_eps, .table_ld = table_ld, .wrap = @intCast(pool.wrap), .count = pool.count, .rope_pos = rp }, rows),
++            .i8_wht => return e.ops.qkKvI8Wht(e.stream, .{ .q = d.q, .k = d.k, .v = d.v, .meta = ma.meta, .inv = inv, .q_out = d.qn, .tables = tables, .kpool = pool.k, .vpool = pool.v, .kscale = pool.kscale, .vscale = pool.vscale, .qk_scale = cfg.qk_scale_factor, .eps = cfg.rms_norm_eps, .table_ld = table_ld, .wrap = @intCast(pool.wrap), .count = pool.count, .rope_pos = rp }, rows),
+             .fp8 => {
+                 try e.ops.qk(e.stream, d.q, d.k, ma.pos, inv, cfg.qk_scale_factor, cfg.rms_norm_eps, d.qn, d.k, rows);
+                 const w: attn.Write = .{ .k = d.k, .v = d.v, .meta = ma.meta, .tables = tables, .table_ld = @intCast(e.kv.plan.ld(kind)), .rows = @intCast(rows) };
+@@ -447,7 +491,20 @@ pub const Engine = struct {
+         // a round past the partials' rows times chunks runs as row parts, whole verify groups each, one after another
+         for (if (e.round.split) e.round.parts[0..e.round.subs] else (&whole)[0..1]) |p| {
+             const q = @as(u64, p.r0) * c.q_width * 2;
+-            const r: attn.Rows = .{ .q = d.qn + q, .meta = ma.meta + @as(u64, p.r0) * 8, .tables = table, .table_ld = ld, .rows = p.r1 - p.r0, .window = window, .max_chunks = p.chunks[k], .part_o = d.part_o, .part_ml = d.part_ml };
++            const r: attn.Rows = .{
++                .q = d.qn + q,
++                .meta = ma.meta + @as(u64, p.r0) * 8,
++                .tables = table,
++                .table_ld = ld,
++                .rows = p.r1 - p.r0,
++                .window = window,
++                .max_chunks = p.chunks[k],
++                .part_o = d.part_o,
++                .part_ml = d.part_ml,
++                .tree_mask = if (e.round.tree) ma.tree_mask + @as(u64, p.r0) * 8 else 0,
++                .tree_base = if (e.round.tree) ma.tree_base + @as(u64, p.r0) * 4 else 0,
++                .rope_pos = if (e.round.tree) ma.rope_pos + @as(u64, p.r0) * 4 else 0,
++            };
+             const mq8: attn.MergeQ8 = .{ .gate = d.g + q, .xq = d.xq + @as(u64, p.r0) * c.q_width, .xsc = d.xsc + @as(u64, p.r0) * (c.q_width / 256) * 4 };
+             const is_verify = p.g1 - p.g0 < p.r1 - p.r0;
+             if (is_verify and p.chunks[k] == 1 and (pool.cache == .bf16 or pool.cache == .i8_wht) and (window == 0 or window >= 256)) {
+@@ -488,6 +545,7 @@ pub const Engine = struct {
+                 .chunks = .{ 0, 0 },
+                 .supers = .{ 0, 0 },
+                 .taps = e.taps != null,
++                .tree = false,
+                 .prompt = true,
+                 .slot = @intCast(slot),
+             };
+@@ -500,6 +558,7 @@ pub const Engine = struct {
+             .chunks = .{ @intCast(e.round.chunks[0]), @intCast(e.round.chunks[1]) },
+             .supers = .{ @intCast(e.round.supers[0]), @intCast(e.round.supers[1]) },
+             .taps = e.taps != null,
++            .tree = e.round.tree,
+             .prompt = false,
+             .slot = 0,
+         };
+@@ -715,7 +774,7 @@ pub fn cacheAsked(gib: ?f64) !?usize {
+     return @intFromFloat(g * (1 << 30));
+ }
+ 
+-const GraphKey = struct { rows: u16, groups: u16, verify_w: u8, chunks: [2]u16, supers: [2]u16, taps: bool, prompt: bool, slot: u16 };
++const GraphKey = struct { rows: u16, groups: u16, verify_w: u8, chunks: [2]u16, supers: [2]u16, taps: bool, tree: bool, prompt: bool, slot: u16 };
+ const Graphs = hip.graph_cache.Cache(GraphKey, void);
+ 
+ fn hasSplice(segments: []const Segment) bool {
+diff --git a/zig/src/families/muse_glimmer/hip/kv.zig b/zig/src/families/muse_glimmer/hip/kv.zig
+index ba6aa0687..ab3a3cb2d 100644
+--- a/zig/src/families/muse_glimmer/hip/kv.zig
++++ b/zig/src/families/muse_glimmer/hip/kv.zig
+@@ -3,6 +3,7 @@ const std = @import("std");
+ const hip = @import("hip");
+ const c = @import("muse_glimmer_config");
+ const kv_pool = @import("core").kv_pool;
++const ops_mod = @import("ops.zig");
+ 
+ const attn = hip.mg_attention;
+ const DeviceBuffer = hip.DeviceBuffer;
+@@ -179,6 +180,35 @@ pub const Kv = struct {
+     wide_slot: ?usize = null,
+     wide_at: usize = 0,
+     wide_dirty: bool = false,
++    /// Per-layer pool pointer tables on device for single-launch tree KV compaction.
++    compact_ptrs: DeviceBuffer = undefined,
++    compact_ready: bool = false,
++
++    const ring_layers = c.slidingLayers();
++    const full_layers = c.fullLayers();
++    const compact_words = 2 * ring_layers + 4 * full_layers;
++
++    fn uploadCompactPtrs(kv: *Kv) !void {
++        var host: [compact_words]u64 = @splat(0);
++        var ri: usize = 0;
++        var fi: usize = 0;
++        for (0..c.layers) |li| {
++            const pl = kv.pool(li, false);
++            if (kindOf(li) == .ring) {
++                host[ri] = pl.k;
++                host[ring_layers + ri] = pl.v;
++                ri += 1;
++            } else {
++                const base = 2 * ring_layers;
++                host[base + fi] = pl.k;
++                host[base + full_layers + fi] = pl.v;
++                host[base + 2 * full_layers + fi] = pl.kscale;
++                host[base + 3 * full_layers + fi] = pl.vscale;
++                fi += 1;
++            }
++        }
++        try kv.compact_ptrs.upload(0, std.mem.sliceAsBytes(&host));
++    }
+ 
+     pub fn init(a: std.mem.Allocator, r: *const hip.Runtime, p: Plan) !Kv {
+         var kv: Kv = .{ .plan = p, .pools = undefined, .tables = undefined, .owned = try a.alloc(u32, p.tableWords()), .book = undefined, .leases = undefined };
+@@ -198,6 +228,10 @@ pub const Kv = struct {
+             b.* = try DeviceBuffer.alloc(r, @as(usize, p.count(kindOf(li))) * layerPageBytes(kindOf(li)));
+             made += 1;
+         }
++        kv.compact_ptrs = try DeviceBuffer.alloc(r, compact_words * @sizeOf(u64));
++        errdefer kv.compact_ptrs.free();
++        kv.compact_ready = true;
++        try kv.uploadCompactPtrs();
+         return kv;
+     }
+ 
+@@ -205,6 +239,7 @@ pub const Kv = struct {
+         for (kv.leases) |*l| kv.book.finish(l);
+         a.free(kv.leases);
+         kv.book.deinit();
++        if (kv.compact_ready) kv.compact_ptrs.free();
+         for (&kv.pools) |*b| b.free();
+         kv.tables.free();
+         a.free(kv.owned);
+@@ -303,6 +338,56 @@ pub const Kv = struct {
+         kv.book.deinit();
+         kv.book = book;
+         kv.plan = p;
++        if (kv.compact_ready) try kv.uploadCompactPtrs();
++    }
++
++    /// Compacts non-prefix accepted tree KV slots `p0 + path[i] -> p0 + i` across all sliding and global layers.
++    pub fn compact(kv: *Kv, o: *const ops_mod.Ops, stream: hip.Stream, slot: usize, p0: usize, path: []const u32) !void {
++        if (!kv.compact_ready or path.len == 0 or path.len > 32) return error.Invalid;
++        if (kv.wide_slot == slot) {
++            kv.wide_slot = null;
++            kv.wide_dirty = false;
++        }
++        var moves: usize = 0;
++        var dst: [32]c_int = @splat(0);
++        var src: [32]c_int = @splat(0);
++        for (path, 0..) |r, i| {
++            if (r == i) continue;
++            dst[moves] = @intCast(p0 + i);
++            src[moves] = @intCast(p0 + r);
++            moves += 1;
++        }
++        if (moves == 0) return;
++        const base = kv.compact_ptrs.base();
++        const ring_args: ops_mod.KvCompactArgs = .{
++            .kpools = base,
++            .vpools = base + ring_layers * @sizeOf(u64),
++            .table = kv.slotRow(.ring, slot),
++            .wrap = @intCast(kv.plan.wrap),
++            .count = kv.plan.count(.ring),
++            .moves = @intCast(moves),
++            .dst = dst,
++            .src = src,
++        };
++        try o.kvCompactBf16(stream, ring_args, ring_layers);
++        const fbase = base + 2 * ring_layers * @sizeOf(u64);
++        const full_args: ops_mod.KvCompactArgs = .{
++            .kpools = fbase,
++            .vpools = fbase + full_layers * @sizeOf(u64),
++            .kscales = fbase + 2 * full_layers * @sizeOf(u64),
++            .vscales = fbase + 3 * full_layers * @sizeOf(u64),
++            .table = kv.slotRow(.full, slot),
++            .wrap = 0,
++            .count = kv.plan.count(.full),
++            .moves = @intCast(moves),
++            .dst = dst,
++            .src = src,
++        };
++        if (full_cache.is8Bit()) {
++            try o.kvCompactI8(stream, full_args, full_layers);
++        } else {
++            try o.kvCompactBf16(stream, full_args, full_layers);
++        }
+     }
+ 
+     fn allocFull(kv: *Kv, r: *const hip.Runtime, p: Plan) !void {
+diff --git a/zig/src/families/muse_glimmer/hip/lanes.zig b/zig/src/families/muse_glimmer/hip/lanes.zig
+index b74838203..0a565a7f4 100644
+--- a/zig/src/families/muse_glimmer/hip/lanes.zig
++++ b/zig/src/families/muse_glimmer/hip/lanes.zig
+@@ -22,9 +22,12 @@ pub const Lane = struct {
+     slot: usize,
+     stream: *lanes.Stream,
+     len: usize = 0,
++    tapped_end: usize = 0,
+     id: u32 = 0,
+     fill: ?glue.Fill = null,
+     pending: ?glue.Pending = null,
++    pending_tree: bool = false,
++    pending_parents: [64]i32 = @splat(-1),
+     first_handle: ?u64 = null,
+     first_row: ?[]u16 = null,
+     held: [0]u32 = .{},
+@@ -436,6 +439,26 @@ pub const Hip = struct {
+         if (rows > pending.rows) return error.Invalid;
+         lane.len += rows;
+         lane.pending = null;
++        lane.pending_tree = false;
++    }
++
++    /// Keeps an accepted chain prefix or non-prefix tree path, compacting KV slots when non-prefix.
++    pub fn keepPath(h: *Hip, lane: *Lane, path: []const u32) !void {
++        const pending = lane.pending orelse return error.NoPendingRows;
++        if (path.len == 0 or path.len > pending.rows or path[0] != 0) return error.Invalid;
++        var prefix = true;
++        for (path, 0..) |r, i| {
++            if (r >= pending.rows) return error.Invalid;
++            if (r != i) prefix = false;
++            if (i > 0) {
++                if (r <= path[i - 1]) return error.Invalid;
++                if (lane.pending_tree and lane.pending_parents[r] != @as(i32, @intCast(path[i - 1]))) return error.Invalid;
++            }
++        }
++        if (!prefix) try h.e.kv.compact(&h.e.ops, h.e.stream, lane.slot, lane.len, path);
++        lane.len += path.len;
++        lane.pending = null;
++        lane.pending_tree = false;
+     }
+ 
+     pub fn flush(_: *Hip) !void {}
+@@ -446,10 +469,10 @@ pub const Hip = struct {
+         if (!std.mem.eql(u32, layers, t.spec.layers[0..t.spec.n])) return error.TapsMismatch;
+     }
+ 
+-    /// Rows of `lane`'s tap ring: every position a forward wrote, its pending verify rows included.
++    /// Rows of `lane`'s tap ring: every position a forward wrote, including pending and non-prefix tree rows.
+     pub fn features(h: *Hip, lane: *Lane, layers: []const u32, start: u64, count: u32) !be.Features {
+         const t = h.taps orelse return error.NoTaps;
+-        const written = lane.len + if (lane.pending) |p| p.rows else 0;
++        const written = @max(lane.len + if (lane.pending) |p| p.rows else 0, lane.tapped_end);
+         return t.features(lane.slot, layers, start, count, written);
+     }
+ 
+@@ -460,6 +483,27 @@ pub const Hip = struct {
+         }
+     }
+ 
++    fn windowTokensMaybeTree(w: be.Window, len: usize, out: []u32) !usize {
++        if (w.parents == null) return glue.windowTokens(w, &.{}, len, out);
++        if (w.held > 0) return error.NoHeldDrafts;
++        const n = w.rows();
++        const ps = w.parents.?;
++        if (n == 0 or n > 64 or n > out.len or ps.len != n or ps[0] != -1 or w.positions.len != n) return error.WindowTooWide;
++        var depths: [64]usize = undefined;
++        depths[0] = 0;
++        if (w.positions[0] != len + 1) return error.PositionMismatch;
++        for (1..n) |r| {
++            const p = ps[r];
++            if (p < 0 or p >= @as(i32, @intCast(r))) return error.Invalid;
++            depths[r] = depths[@intCast(p)] + 1;
++            if (depths[r] >= 32) return error.Invalid;
++            if (w.positions[r] != len + 1 + depths[r]) return error.PositionMismatch;
++        }
++        out[0] = w.pending;
++        @memcpy(out[1..n], w.tokens);
++        return n;
++    }
++
+     pub fn verify(h: *Hip, windows: []const be.Window, out: []be.Verified) !void {
+         const most = eng.round_rows;
+         if (windows.len == 0 or windows.len > h.e.streams() or windows.len != out.len) return error.WindowTooWide;
+@@ -471,10 +515,10 @@ pub const Hip = struct {
+         for (windows, out, 0..) |w, result, i| {
+             const lane = try h.streams.get(w.stream);
+             try glue.settle(h, lane);
+-            const n = try glue.windowTokens(w, &.{}, lane.len, tokens[total..]);
++            const n = try windowTokensMaybeTree(w, lane.len, tokens[total..]);
+             if (n > most - total or result.sampled.len != n or result.drafts.len != n - 1 or lane.len + n > h.e.window) return error.WindowTooWide;
+             if (w.masks.len != 0 and w.masks.len != n * ((h.e.drawer.vocab + 31) / 32)) return error.Invalid;
+-            segments[i] = .{ .slot = lane.slot, .tokens = tokens[total..][0..n], .p0 = lane.len };
++            segments[i] = .{ .slot = lane.slot, .tokens = tokens[total..][0..n], .p0 = lane.len, .parents = w.parents };
+             glue.requests(w, reqs[total..]);
+             total += n;
+         }
+@@ -488,10 +532,19 @@ pub const Hip = struct {
+         }
+         var at: usize = 0;
+         for (windows, out) |w, *result| {
+-            @memcpy(result.sampled, drawn[at..][0..w.rows()]);
++            const n = w.rows();
++            const lane = try h.streams.get(w.stream);
++            @memcpy(result.sampled, drawn[at..][0..n]);
+             @memcpy(result.drafts, w.tokens);
+-            (try h.streams.get(w.stream)).pending = .{ .rows = w.rows() };
+-            at += w.rows();
++            lane.pending = .{ .rows = n };
++            lane.tapped_end = lane.len + n;
++            if (w.parents) |ps| {
++                lane.pending_tree = true;
++                @memcpy(lane.pending_parents[0..n], ps);
++            } else {
++                lane.pending_tree = false;
++            }
++            at += n;
+         }
+     }
+ };
+diff --git a/zig/src/families/muse_glimmer/hip/native.zig b/zig/src/families/muse_glimmer/hip/native.zig
+index 21ca72175..07be3bba0 100644
+--- a/zig/src/families/muse_glimmer/hip/native.zig
++++ b/zig/src/families/muse_glimmer/hip/native.zig
+@@ -138,7 +138,8 @@ pub fn open(a: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, dev: hip.D
+     own.startup = startup;
+     var facts = h.facts();
+     if (d) |x| {
+-        mdraft.measure(e, dc.?.block, &own.costs) catch |err| return refuse(a, problem, "cannot time the verify windows: {s}", .{@errorName(err)});
++        const widest = @max(dc.?.block, x.tree_nodes + 1);
++        mdraft.measure(e, widest, &own.costs) catch |err| return refuse(a, problem, "cannot time the verify windows: {s}", .{@errorName(err)});
+         for (own.costs.window[0..own.costs.windows]) |w| x.setCost(w.width, w.ms);
+         mdraft.applyCosts(&facts, &own.costs);
+         for (own.costs.window[0..own.costs.windows]) |w| std.log.info("muse_glimmer HIP verify window {d} rows {d:.2} ms", .{ w.width, w.ms });
+diff --git a/zig/src/families/muse_glimmer/hip/ops.zig b/zig/src/families/muse_glimmer/hip/ops.zig
+index 9e7be9c8f..a21e82167 100644
+--- a/zig/src/families/muse_glimmer/hip/ops.zig
++++ b/zig/src/families/muse_glimmer/hip/ops.zig
+@@ -50,6 +50,7 @@ pub const QkKvArgs = extern struct {
+     wrap: c_int,
+     count: u32,
+     rows: c_int = 0,
++    rope_pos: u64 = 0,
+ };
+ 
+ /// tf_mg_qk_kv_i8_wht's launch argument (text.hip QkKvI8Args).
+@@ -71,6 +72,22 @@ pub const QkKvI8Args = extern struct {
+     wrap: c_int,
+     count: u32,
+     rows: c_int = 0,
++    rope_pos: u64 = 0,
++};
++
++/// tf_mg_kv_compact_* launch argument (text.hip KvCompactArgs).
++pub const KvCompactArgs = extern struct {
++    kpools: u64,
++    vpools: u64,
++    kscales: u64 = 0,
++    vscales: u64 = 0,
++    table: u64,
++    wrap: c_int,
++    count: u32,
++    moves: c_int,
++    pad: c_int = 0,
++    dst: [32]c_int,
++    src: [32]c_int,
+ };
+ 
+ /// tf_mg_nv4_tail_r*'s second argument (text.hip TailArgs).
+@@ -88,8 +105,9 @@ pub const SnapCopyBatch = extern struct {
+ };
+ 
+ comptime {
+-    std.debug.assert(@sizeOf(QkKvArgs) == 96);
+-    std.debug.assert(@sizeOf(QkKvI8Args) == 112);
++    std.debug.assert(@sizeOf(QkKvArgs) == 104);
++    std.debug.assert(@sizeOf(QkKvI8Args) == 120);
++    std.debug.assert(@sizeOf(KvCompactArgs) == 312);
+     std.debug.assert(@sizeOf(TailArgs) == 48);
+     std.debug.assert(@sizeOf(SnapCopyItem) == 16);
+     std.debug.assert(@sizeOf(SnapCopyBatch) == 8 + snap_copy_max * 16);
+@@ -112,6 +130,8 @@ pub const Ops = struct {
+     qk_kv_i8_wht_row_fn: Function,
+     softcap_fn: Function,
+     snap_copy_fn: Function,
++    kv_compact_bf16_fn: Function,
++    kv_compact_i8_fn: Function,
+     /// tf_mg_nv4_tail_r16 and _r32: the NVFP4 projection with tf_mg_post_add_rms inside.
+     tail_fns: [2]Function,
+     gfx12: bool,
+@@ -138,6 +158,8 @@ pub const Ops = struct {
+             .qk_kv_i8_wht_row_fn = try module.function("tf_mg_qk_kv_i8_wht_row"),
+             .softcap_fn = try module.function("tf_mg_softcap"),
+             .snap_copy_fn = try module.function("tf_mg_snap_copy"),
++            .kv_compact_bf16_fn = try module.function("tf_mg_kv_compact_bf16"),
++            .kv_compact_i8_fn = try module.function("tf_mg_kv_compact_i8"),
+             .tail_fns = .{ try module.function("tf_mg_nv4_tail_r16"), try module.function("tf_mg_nv4_tail_r32") },
+             .gfx12 = std.mem.startsWith(u8, arch, "gfx12"),
+         };
+@@ -245,6 +267,16 @@ pub const Ops = struct {
+         if (b.count <= 0 or b.count > snap_copy_max) return error.Invalid;
+         try go(o.snap_copy_fn, s, .{ .x = @intCast(b.count) }, threads, .{ stage, b });
+     }
++
++    pub fn kvCompactBf16(o: *const Ops, s: Stream, a: KvCompactArgs, layers: usize) !void {
++        if (layers == 0 or a.moves <= 0 or a.moves > 32) return error.Invalid;
++        try go(o.kv_compact_bf16_fn, s, .{ .x = @intCast(layers), .y = kv_heads }, head_dim, .{a});
++    }
++
++    pub fn kvCompactI8(o: *const Ops, s: Stream, a: KvCompactArgs, layers: usize) !void {
++        if (layers == 0 or a.moves <= 0 or a.moves > 32) return error.Invalid;
++        try go(o.kv_compact_i8_fn, s, .{ .x = @intCast(layers), .y = kv_heads }, head_dim, .{a});
++    }
+ };
+ 
+ test "muse_glimmer hip ops: SnapCopyBatch fits in hip.launch.Args" {
+diff --git a/zig/src/families/muse_glimmer/hip/plan.zig b/zig/src/families/muse_glimmer/hip/plan.zig
+index 992ab1e2c..eddaf67aa 100644
+--- a/zig/src/families/muse_glimmer/hip/plan.zig
++++ b/zig/src/families/muse_glimmer/hip/plan.zig
+@@ -39,19 +39,25 @@ pub const Scratch = struct {
+     pub const round_meta_slot: usize = round_rows * 8;
+     pub const round_meta_rows: usize = round_rows * 12;
+     pub const round_meta_groups: usize = round_rows * 20;
+-    pub const round_meta_bytes: usize = round_meta_groups + round_rows * @sizeOf(attn.Group);
++    pub const round_meta_rope_pos: usize = round_meta_groups + round_rows * @sizeOf(attn.Group);
++    pub const round_meta_tree_base: usize = round_meta_rope_pos + round_rows * 4;
++    pub const round_meta_tree_mask: usize = round_meta_tree_base + round_rows * 4;
++    pub const round_meta_bytes: usize = round_meta_tree_mask + round_rows * 8;
+ 
+-    pub const MetaAddrs = struct { ids: u64, pos: u64, slot: u64, meta: u64, groups: u64 };
++    pub const MetaAddrs = struct { ids: u64, pos: u64, slot: u64, meta: u64, groups: u64, rope_pos: u64, tree_base: u64, tree_mask: u64 };
+ 
+     /// Active metadata device addresses: contiguous `rmeta` block for decode/verify, chunk-sized arrays for prompts.
+     pub fn metaAddrs(s: Scratch, prompt: bool) MetaAddrs {
+-        if (prompt) return .{ .ids = s.ids, .pos = s.pos, .slot = s.slot, .meta = s.meta, .groups = s.groups };
++        if (prompt) return .{ .ids = s.ids, .pos = s.pos, .slot = s.slot, .meta = s.meta, .groups = s.groups, .rope_pos = 0, .tree_base = 0, .tree_mask = 0 };
+         return .{
+             .ids = s.rmeta,
+             .pos = s.rmeta + round_meta_pos,
+             .slot = s.rmeta + round_meta_slot,
+             .meta = s.rmeta + round_meta_rows,
+             .groups = s.rmeta + round_meta_groups,
++            .rope_pos = s.rmeta + round_meta_rope_pos,
++            .tree_base = s.rmeta + round_meta_tree_base,
++            .tree_mask = s.rmeta + round_meta_tree_mask,
+         };
+     }
+ 
+@@ -147,6 +153,7 @@ pub const Round = struct {
+     groups: u32 = 0,
+     max_group: u32 = attn.group_rows,
+     verify: bool = false,
++    tree: bool = false,
+     chunks: [2]u32 = .{ 1, 1 },
+     supers: [2]u32 = .{ 1, 1 },
+     /// Past the partials: the rows run as `parts[0..subs]` (not graphed); each part's groups' first rows are its own.
+@@ -184,6 +191,18 @@ pub fn plansFor(meta: []const attn.RowMeta, groups: []const attn.Group) struct {
+     return .{ chunks, supers, attn.maxGroupRows(groups) };
+ }
+ 
++/// Exact chunk strides, verify super-blocks, and max group size for tree `groups`.
++pub fn plansForTree(meta: []const attn.RowMeta, rope: []const i32, base: []const i32, groups: []const attn.Group) struct { [2]u32, [2]u32, u32 } {
++    var chunks: [2]u32 = undefined;
++    var supers: [2]u32 = undefined;
++    inline for (.{ kv.Kind.ring, kv.Kind.full }, 0..) |kind, i| {
++        const w = kv.windowOf(kind);
++        chunks[i] = attn.maxChunksTree(meta, rope, w);
++        supers[i] = attn.verifySupersTreeForGroups(meta, base, groups, w);
++    }
++    return .{ chunks, supers, attn.maxGroupRows(groups) };
++}
++
+ /// Whole groups into parts whose rows times chunk stride fit `units`; each group's first row made its part's own.
+ pub fn splitRound(meta: []const attn.RowMeta, groups: []attn.Group, units: usize, out: []Part) !usize {
+     var n: usize = 0;
+@@ -307,20 +326,36 @@ test "muse_glimmer hip plan: a stream's fixed bytes are its ring, not its window
+     try std.testing.expectEqual(@as(usize, 15), fitStreams(sixteen + minPages(4096) * kv.fullPageBytes() - 1, 1 << 20, 16, 4096, 0));
+ }
+ 
+-/// Host bytes of a forward's metadata: ids, positions, slots [chunk] i32, row metas [chunk], groups [round_rows].
++/// Host bytes of a forward's metadata: ids, positions, slots [chunk] i32, row metas [chunk], groups + tree metadata [round_rows].
+ pub fn metaBytes(chunk: usize) usize {
+-    return chunk * 20 + round_rows * @sizeOf(attn.Group);
++    return chunk * 20 + round_rows * (@sizeOf(attn.Group) + 16);
+ }
+ 
+-pub const Meta = struct { ids: []i32, pos: []i32, slot: []i32, rows: []attn.RowMeta, groups: []attn.Group };
++pub const Meta = struct {
++    ids: []i32,
++    pos: []i32,
++    slot: []i32,
++    rows: []attn.RowMeta,
++    groups: []attn.Group,
++    rope_pos: []i32,
++    tree_base: []i32,
++    tree_mask: []u64,
++};
+ 
+ pub fn metaViews(host: []u8, chunk: usize) Meta {
++    const g_off = chunk * 20;
++    const rp_off = g_off + round_rows * @sizeOf(attn.Group);
++    const tb_off = rp_off + round_rows * 4;
++    const tm_off = tb_off + round_rows * 4;
+     return .{
+         .ids = @alignCast(std.mem.bytesAsSlice(i32, host[0 .. chunk * 4])),
+         .pos = @alignCast(std.mem.bytesAsSlice(i32, host[chunk * 4 ..][0 .. chunk * 4])),
+         .slot = @alignCast(std.mem.bytesAsSlice(i32, host[chunk * 8 ..][0 .. chunk * 4])),
+         .rows = @alignCast(std.mem.bytesAsSlice(attn.RowMeta, host[chunk * 12 ..][0 .. chunk * 8])),
+-        .groups = @alignCast(std.mem.bytesAsSlice(attn.Group, host[chunk * 20 ..][0 .. round_rows * 8])),
++        .groups = @alignCast(std.mem.bytesAsSlice(attn.Group, host[g_off..][0 .. round_rows * 8])),
++        .rope_pos = @alignCast(std.mem.bytesAsSlice(i32, host[rp_off..][0 .. round_rows * 4])),
++        .tree_base = @alignCast(std.mem.bytesAsSlice(i32, host[tb_off..][0 .. round_rows * 4])),
++        .tree_mask = @alignCast(std.mem.bytesAsSlice(u64, host[tm_off..][0 .. round_rows * 8])),
+     };
+ }
+ 
+diff --git a/zig/src/hip/launches/mg_attention.zig b/zig/src/hip/launches/mg_attention.zig
+index 30de34cee..d90ae476d 100644
+--- a/zig/src/hip/launches/mg_attention.zig
++++ b/zig/src/hip/launches/mg_attention.zig
+@@ -86,13 +86,16 @@ pub const DecodeArgs = extern struct {
+     max_chunks: c_int,
+     scale_log2: f32,
+     pad: c_int = 0,
++    tree_mask: u64 = 0,
++    tree_base: u64 = 0,
++    rope_pos: u64 = 0,
+ };
+ 
+ /// attention_abi.hpp's MergeArgs: each row's chunks in order, then out = o / l (x sigmoid(gate)).
+-pub const MergeArgs = extern struct { part_o: u64, part_ml: u64, meta: u64, gate: u64 = 0, out: u64, g_ld: c_int, o_ld: c_int, window: c_int, max_chunks: c_int };
++pub const MergeArgs = extern struct { part_o: u64, part_ml: u64, meta: u64, gate: u64 = 0, out: u64, g_ld: c_int, o_ld: c_int, window: c_int, max_chunks: c_int, rope_pos: u64 = 0 };
+ 
+ /// attention_abi.hpp's MergeQ8Args: fused merge + per-256-K E4M3 quantization into xq [rows][4096], xsc [16][rows].
+-pub const MergeQ8Args = extern struct { part_o: u64, part_ml: u64, meta: u64, gate: u64 = 0, xq: u64, xsc: u64, g_ld: c_int, window: c_int, max_chunks: c_int, rows: c_int };
++pub const MergeQ8Args = extern struct { part_o: u64, part_ml: u64, meta: u64, gate: u64 = 0, xq: u64, xsc: u64, g_ld: c_int, window: c_int, max_chunks: c_int, rows: c_int, rope_pos: u64 = 0 };
+ 
+ const q8 = @import("mg_attention_q8.zig");
+ pub const DecodeQ8Args = q8.DecodeQ8Args;
+@@ -120,9 +123,9 @@ pub const KvWriteArgs = extern struct {
+ 
+ comptime {
+     std.debug.assert(@sizeOf(PrefillArgs) == 112);
+-    std.debug.assert(@sizeOf(DecodeArgs) == 112);
+-    std.debug.assert(@sizeOf(MergeArgs) == 56);
+-    std.debug.assert(@sizeOf(MergeQ8Args) == 64);
++    std.debug.assert(@sizeOf(DecodeArgs) == 136);
++    std.debug.assert(@sizeOf(MergeArgs) == 64);
++    std.debug.assert(@sizeOf(MergeQ8Args) == 72);
+     std.debug.assert(@sizeOf(KvWriteArgs) == 88);
+     std.debug.assert(@sizeOf(RowMeta) == 8 and @sizeOf(Group) == 8);
+     std.debug.assert(@offsetOf(PrefillArgs, "q_ld") == 64 and @offsetOf(PrefillArgs, "scale_log2") == 96 and @offsetOf(PrefillArgs, "p0_dev") == 104);
+@@ -258,6 +261,29 @@ pub fn maxChunks(meta: []const RowMeta, window: u32) u32 {
+     return most;
+ }
+ 
++/// Chunk stride when tree rows carry distinct `kv_pos = meta[r].pos` and lower `rope_pos[r]`.
++pub fn maxChunksTree(meta: []const RowMeta, rope: []const i32, window: u32) u32 {
++    var most: u32 = 0;
++    for (meta, rope) |m, rp| {
++        const p: u32 = @intCast(m.pos);
++        const c = chunkKeys(p, window);
++        most = @max(most, p / c - rowLo(@intCast(rp), window) / c + 1);
++    }
++    return most;
++}
++
++/// Exact verify grid x for tree `groups` using `tree_base[g.first]` for `glo`.
++pub fn verifySupersTreeForGroups(meta: []const RowMeta, base: []const i32, groups: []const Group, window: u32) u32 {
++    var most: u32 = 0;
++    for (groups) |g| {
++        const first: u32 = @intCast(base[@intCast(g.first)]);
++        const last: u32 = @intCast(meta[@intCast(g.first + g.rows - 1)].pos);
++        const sk = superKeysFor(window, last);
++        most = @max(most, last / sk - rowLo(first, window) / sk + 1);
++    }
++    return most;
++}
++
+ /// part_o's bytes: [rows][32][max_chunks][128] f32.
+ pub fn partOBytes(rows: usize, max_chunks: usize) usize {
+     return rows * heads * max_chunks * d * 4;
+@@ -409,6 +435,9 @@ pub const Rows = struct {
+     max_chunks: u32,
+     part_o: u64,
+     part_ml: u64,
++    tree_mask: u64 = 0,
++    tree_base: u64 = 0,
++    rope_pos: u64 = 0,
+ };
+ 
+ fn decodeOk(pool: Pool, r: Rows, span: u32) bool {
+@@ -437,6 +466,9 @@ fn decodeArgs(pool: Pool, r: Rows, groups: u64, scale: f32) DecodeArgs {
+         .window = @intCast(r.window),
+         .max_chunks = @intCast(r.max_chunks),
+         .scale_log2 = scaleLog2(scale),
++        .tree_mask = r.tree_mask,
++        .tree_base = r.tree_base,
++        .rope_pos = r.rope_pos,
+     };
+ }
+ 
+@@ -524,7 +556,7 @@ pub fn mergeQ8For(l: *const Launcher, cache: Cache, r: Rows, m: MergeQ8, s: S) E
+     if (!aligned(m.xq, 16) or !aligned(m.xsc, 4) or (m.gate != 0 and !rowsOk(m.gate, m.g_ld, q_width))) return invalid("mg_attention merge_q8");
+     const f = if (cache == .i8_wht) l.mg_attention.merge256_q8_wht else l.mg_attention.merge256_q8;
+     var a: Args = .{};
+-    try a.add(MergeQ8Args{ .part_o = r.part_o, .part_ml = r.part_ml, .meta = r.meta, .gate = m.gate, .xq = m.xq, .xsc = m.xsc, .g_ld = @intCast(m.g_ld), .window = @intCast(r.window), .max_chunks = @intCast(r.max_chunks), .rows = @intCast(r.rows) });
++    try a.add(MergeQ8Args{ .part_o = r.part_o, .part_ml = r.part_ml, .meta = r.meta, .gate = m.gate, .xq = m.xq, .xsc = m.xsc, .g_ld = @intCast(m.g_ld), .window = @intCast(r.window), .max_chunks = @intCast(r.max_chunks), .rows = @intCast(r.rows), .rope_pos = r.rope_pos });
+     // Avoid gfx12 64-multiple gridDim.y workgroup distribution aliasing that spikes merge latency 2.5x.
+     const gy: u32 = if (r.rows >= 64 and r.rows % 64 == 0) r.rows + 1 else r.rows;
+     try l.go(f, dim(heads / 2, gy, 1), dim(64, 1, 1), 0, s, &a);
+@@ -538,7 +570,7 @@ pub fn mergeWith(l: *const Launcher, f: Function, r: Rows, m: Merge, s: S) Error
+ fn mergeWithBlock(l: *const Launcher, f: Function, blk: u32, r: Rows, m: Merge, s: S) Error!void {
+     if (!mergeRowsOk(r) or !rowsOk(m.out, m.o_ld, q_width) or (m.gate != 0 and !rowsOk(m.gate, m.g_ld, q_width))) return invalid("mg_attention merge");
+     var a: Args = .{};
+-    try a.add(MergeArgs{ .part_o = r.part_o, .part_ml = r.part_ml, .meta = r.meta, .gate = m.gate, .out = m.out, .g_ld = @intCast(m.g_ld), .o_ld = @intCast(m.o_ld), .window = @intCast(r.window), .max_chunks = @intCast(r.max_chunks) });
++    try a.add(MergeArgs{ .part_o = r.part_o, .part_ml = r.part_ml, .meta = r.meta, .gate = m.gate, .out = m.out, .g_ld = @intCast(m.g_ld), .o_ld = @intCast(m.o_ld), .window = @intCast(r.window), .max_chunks = @intCast(r.max_chunks), .rope_pos = r.rope_pos });
+     try l.go(f, dim(heads, r.rows, 1), dim(blk, 1, 1), 0, s, &a);
+ }
+ 
+diff --git a/zig/src/hip/launches/mg_attention_q8.zig b/zig/src/hip/launches/mg_attention_q8.zig
+index 408faa753..191d2404c 100644
+--- a/zig/src/hip/launches/mg_attention_q8.zig
++++ b/zig/src/hip/launches/mg_attention_q8.zig
+@@ -31,10 +31,13 @@ pub const DecodeQ8Args = extern struct {
+     window: c_int,
+     rows: c_int,
+     scale_log2: f32,
++    tree_mask: u64 = 0,
++    tree_base: u64 = 0,
++    rope_pos: u64 = 0,
+ };
+ 
+ comptime {
+-    std.debug.assert(@sizeOf(DecodeQ8Args) == 120);
++    std.debug.assert(@sizeOf(DecodeQ8Args) == 144);
+     std.debug.assert(@offsetOf(DecodeQ8Args, "q_ld") == 88 and @offsetOf(DecodeQ8Args, "scale_log2") == 116);
+ }
+ 
+@@ -76,6 +79,9 @@ fn decodeQ8Args(pool: mg.Pool, r: mg.Rows, m: mg.MergeQ8, groups: u64, scale: f3
+         .window = @intCast(r.window),
+         .rows = @intCast(r.rows),
+         .scale_log2 = mg.scaleLog2(scale),
++        .tree_mask = r.tree_mask,
++        .tree_base = r.tree_base,
++        .rope_pos = r.rope_pos,
+     };
+ }
+ 
+@@ -133,7 +139,7 @@ test "mg attention workspace and ring sizes" {
+ }
+ 
+ test "mg attention DecodeQ8Args ABI matches attention_abi.hpp" {
+-    try std.testing.expectEqual(@as(usize, 120), @sizeOf(DecodeQ8Args));
++    try std.testing.expectEqual(@as(usize, 144), @sizeOf(DecodeQ8Args));
+     try std.testing.expectEqual(@as(usize, 88), @offsetOf(DecodeQ8Args, "q_ld"));
+     try std.testing.expectEqual(@as(usize, 116), @offsetOf(DecodeQ8Args, "scale_log2"));
+ }
+diff --git a/zig/src/hip_serve/backend.zig b/zig/src/hip_serve/backend.zig
+index a5e52bebb..a04f5036f 100644
+--- a/zig/src/hip_serve/backend.zig
++++ b/zig/src/hip_serve/backend.zig
+@@ -195,7 +195,10 @@ pub fn settle(h: anytype, lane: anytype) !void {
+ /// Before a draft: the rows the request names kept, or every pending row.
+ pub fn keepFor(h: anytype, lane: anytype, r: be.DraftRequest) !void {
+     if (lane.pending == null) return;
+-    if (r.rows) |kept| try h.keepRows(lane, kept.len) else try settle(h, lane);
++    if (r.rows) |kept| {
++        if (comptime @hasDecl(@TypeOf(h.*), "keepPath")) return h.keepPath(lane, kept);
++        return h.keepRows(lane, kept.len);
++    } else try settle(h, lane);
+ }
+ 
+ /// The lane core's backend over family `F`: its `streams`, `tp`, `e.ctx` and `F.Lane`, and the hooks `vtable` calls.
+@@ -358,17 +361,22 @@ pub fn Backend(comptime F: type) type {
+             try h.verify(windows, out);
+         }
+ 
+-        /// Keep each stream's accepted prefix: its length, and the state after its last kept row.
++        /// Keep each stream's accepted prefix or tree path: its length, and the state after its last kept row.
+         fn keepFn(ptr: *anyopaque, windows: []const be.Window, paths: []const []const u32) anyerror!void {
+             const h = of(ptr);
+             const began = nowNs();
+             defer h.streams.timed(1, began);
+             for (windows, paths) |w, path| {
+                 const lane = try h.streams.get(w.stream);
+-                for (path, 0..) |r, j| if (r != j) return error.TreesNotBuilt;
+-                // the draft request of the same round may have kept these rows already
+-                if (lane.pending == null) continue;
+-                try h.keepRows(lane, path.len);
++                if (comptime @hasDecl(F, "keepPath")) {
++                    if (lane.pending == null) continue;
++                    try h.keepPath(lane, path);
++                } else {
++                    for (path, 0..) |r, j| if (r != j) return error.TreesNotBuilt;
++                    // the draft request of the same round may have kept these rows already
++                    if (lane.pending == null) continue;
++                    try h.keepRows(lane, path.len);
++                }
+             }
+             try h.flush();
+         }
+diff --git a/zig/src/hip_serve/costs.zig b/zig/src/hip_serve/costs.zig
+index d24f8a061..62dd57f26 100644
+--- a/zig/src/hip_serve/costs.zig
++++ b/zig/src/hip_serve/costs.zig
+@@ -25,7 +25,7 @@ pub const most_streams = 8;
+ pub const most_rows = 256;
+ 
+ pub const Costs = struct {
+-    window: [16]Cost = undefined,
++    window: [64]Cost = undefined,
+     windows: usize = 0,
+     shared: [most_rows]Cost = undefined,
+     shareds: usize = 0,
+@@ -65,20 +65,37 @@ pub fn forwards(r: anytype, widest: usize, streams: usize, batch_rows: usize, ou
+ /// `r.time(&.{w})` (one forward's mean ms) of a lone window of each width to `widest` rows, pooled across tile steps.
+ pub fn windows(r: anytype, widest: usize, out: *Costs) !void {
+     out.windows = 0;
+-    for (1..out.window.len + 1) |w| {
+-        if (w > widest) break;
++    const cap = @min(widest, out.window.len);
++    const exact_hi = @min(cap, 16);
++    for (1..exact_hi + 1) |w| {
+         out.window[out.windows] = .{ .width = @intCast(w), .ms = try r.time(&.{w}) };
+         out.windows += 1;
+     }
++    if (cap > 16) {
++        var prev_w: usize = 16;
++        var prev_ms: f64 = out.window[15].ms;
++        while (prev_w < cap) {
++            const next_w = @min(cap, prev_w + 4);
++            const next_ms = try r.time(&.{next_w});
++            const span: f64 = @floatFromInt(next_w - prev_w);
++            for (prev_w + 1..next_w + 1) |w| {
++                const frac = @as(f64, @floatFromInt(w - prev_w)) / span;
++                out.window[out.windows] = .{ .width = @intCast(w), .ms = prev_ms + frac * (next_ms - prev_ms) };
++                out.windows += 1;
++            }
++            prev_w = next_w;
++            prev_ms = next_ms;
++        }
++    }
+     poolWindowRows(out.window[0..out.windows]);
+ }
+ 
+ /// Pools rising added-row ms within each 4-row regime so a tile step never prices an earlier draft under a later one.
+ pub fn poolWindowRows(ws: []Cost) void {
+     if (ws.len <= 2) return;
+-    std.debug.assert(ws.len <= 16);
+-    var sums: [16]f64 = undefined;
+-    var counts: [16]f64 = undefined;
++    std.debug.assert(ws.len <= 64);
++    var sums: [64]f64 = undefined;
++    var counts: [64]f64 = undefined;
+     var m: usize = 0;
+     var first: usize = 0;
+     for (ws[0 .. ws.len - 1], ws[1..], 2..) |a, b, r| {
+diff --git a/zig/src/hip_serve/draft/context.zig b/zig/src/hip_serve/draft/context.zig
+index d28b11a9c..ea7906606 100644
+--- a/zig/src/hip_serve/draft/context.zig
++++ b/zig/src/hip_serve/draft/context.zig
+@@ -6,8 +6,8 @@ const shortlist = @import("shortlist.zig");
+ 
+ pub const Segment = hip.draft_ops.Segment;
+ 
+-/// Drafts a stream holds at most: a block of 16, the ring's padded block (config.ringRows), but its pending row.
+-pub const most_held = 15;
++/// Drafts a stream holds at most: up to 63 tree nodes (64-row verify window including the pending root).
++pub const most_held = 63;
+ 
+ /// A stream's context: its layers' key/value ring (device address) over [begin, end), and the chain or tree held.
+ pub const Ctx = struct {
+@@ -21,6 +21,7 @@ pub const Ctx = struct {
+     parents: [most_held]i32 = undefined,
+     own: [most_held]f64 = undefined,
+     grown: usize = 0,
++    shared_tree: bool = false,
+     widen: shortlist.WidenTracker = .{},
+ 
+     /// The context emptied, its ring kept.
+diff --git a/zig/src/hip_serve/draft/draft.zig b/zig/src/hip_serve/draft/draft.zig
+index 2472c66f6..09397a777 100644
+--- a/zig/src/hip_serve/draft/draft.zig
++++ b/zig/src/hip_serve/draft/draft.zig
+@@ -103,9 +103,10 @@ pub const Draft = struct {
+     step_ms: f64 = 1.0,
+     /// Best-first tree nodes grown per hold (0: linear chain mode or TF_NO_TREES=1).
+     tree_nodes: usize = 0,
+-    /// Empirical landing calibration for grown tree nodes.
++    /// Empirical landing calibration for grown tree nodes (separate tables for lone vs shared tree scales).
+     landing: select.Landing = .{},
+-    costs: [16]lanes.config.Cost = undefined,
++    landing_shared: select.Landing = .{},
++    costs: [64]lanes.config.Cost = undefined,
+     n_costs: usize = 0,
+     /// Whole-block hold passes by stream count (timeHolds): how a full_block target's rounds price holding streams.
+     holds: [hold_counts.len]lanes.depth.HoldCost = undefined,
+@@ -120,7 +121,9 @@ pub const Draft = struct {
+     /// Effective tree node budget for `target_nodes`, strictly validating TF_NO_TREES and TF_DRAFT_NODES.
+     pub fn treeNodesFor(target_nodes: usize) !usize {
+         const no_trees = try platform.environment.read(bool, "TF_NO_TREES", false);
+-        return if (target_nodes > 0) @min(target_nodes, try select.nodes(context.most_held + 1, no_trees)) else 0;
++        if (no_trees or target_nodes == 0) return 0;
++        if (std.c.getenv("TF_DRAFT_NODES") == null) return @min(target_nodes, 63);
++        return @min(target_nodes, try select.nodes(context.most_held + 1, no_trees));
+     }
+ 
+     /// The drafter of `dir` on target `src`, whose taps must already be the drafter's; frames of `streams` at most.
+@@ -465,6 +468,7 @@ pub const Draft = struct {
+             .window_costs = costs,
+             .lane_costs = costs,
+             .tree_nodes = @intCast(d.tree_nodes),
++            .shared_cap = if (d.tree_nodes > 0) 15 else 0,
+             .chances = d.tree_nodes == 0,
+             .slack = if (d.tree_nodes == 0 and d.t.full_block) @intCast(d.c.block - 1) else 0,
+             .hold_costs = d.holds[0..d.n_holds],
+@@ -496,7 +500,8 @@ pub const Draft = struct {
+                 var prefix: [context.most_held + 1]u32 = undefined;
+                 for (prefix[0..@min(it.follow.len, prefix.len)], 0..) |*x, i| x.* = @intCast(i);
+                 const kept = it.rows orelse prefix[0..@min(it.follow.len, prefix.len)];
+-                d.landing.observeTree(it.stream.sampling != null, o.ctx.parents[0..o.ctx.grown], o.ctx.own[0..o.ctx.grown], it.offered, kept);
++                const land = if (o.ctx.shared_tree) &d.landing_shared else &d.landing;
++                land.observeTree(it.stream.sampling != null, o.ctx.parents[0..o.ctx.grown], o.ctx.own[0..o.ctx.grown], it.offered, kept);
+             }
+             o.ctx.grown = 0;
+             const start = try absorbStart(it, d.c.n_taps * d.c.hidden * 2, dtype);
+@@ -552,8 +557,9 @@ pub const Draft = struct {
+         if (owned.ctx.grown > 0) {
+             if (out.len > owned.ctx.grown) return false;
+             const sampled = s.sampling != null;
++            const land = if (owned.ctx.shared_tree) &d.landing_shared else &d.landing;
+             for (out, owned.ctx.parents[0..out.len], owned.ctx.own[0..out.len]) |*o, parent, own| {
+-                o.* = d.landing.chance(sampled, own) * (if (parent >= 0) out[@intCast(parent)] else 1);
++                o.* = land.chance(sampled, own) * (if (parent >= 0) out[@intCast(parent)] else 1);
+             }
+             return true;
+         }
+diff --git a/zig/src/hip_serve/draft/select_pool.zig b/zig/src/hip_serve/draft/select_pool.zig
+index 2d65b45bc..aeb49fab1 100644
+--- a/zig/src/hip_serve/draft/select_pool.zig
++++ b/zig/src/hip_serve/draft/select_pool.zig
+@@ -9,6 +9,14 @@ const util = @import("util.zig");
+ const dr = lanes.drafter;
+ const Ctx = context.Ctx;
+ 
++const lone_tree: lanes.draft_tree.TreeParams = .{ .branch = 6, .scale = 1.0, .edge_weight = 0.85 };
++const shared_tree: lanes.draft_tree.TreeParams = .{ .branch = 4, .scale = 1.5, .edge_weight = 0.6 };
++
++/// Adaptive best-first tree parameters: sharper/wider for lone streams, softer/compact for shared concurrent rounds.
++pub fn treeParamsFor(streams: usize) lanes.draft_tree.TreeParams {
++    return if (streams <= 1) lone_tree else shared_tree;
++}
++
+ pub const Job = struct {
+     act: hip.ops.Kind,
+     topk: usize,
+@@ -28,9 +36,16 @@ pub const Job = struct {
+     pub fn runRange(j: Job, lo: usize, hi: usize) !void {
+         if (lo >= hi) return;
+         const per = j.per;
++        const tree_params = treeParamsFor(j.items.len);
++        const is_shared = j.items.len > 1;
++        const shared_limit: usize = if (is_shared)
++            @min(j.tree_nodes, @max(@as(usize, 15), 256 / j.items.len -| 1))
++        else
++            j.tree_nodes;
+         for (lo..hi) |i| {
+             const it = j.items[i];
+             const ctx = j.contexts[i];
++            ctx.shared_tree = is_shared;
+             const rows_need: usize = if (j.tree_nodes > 0) (if (it.depth == 0) 0 else per) else @min(it.depth, per);
+             if (rows_need > 0) {
+                 const k_off = i * per * j.topk;
+@@ -50,9 +65,10 @@ pub const Job = struct {
+                 .successor = j.successor,
+                 .sampling = it.sampling,
+                 .position = it.position,
++                .tree = tree_params,
+             };
+             if (j.tree_nodes > 0) {
+-                const limit = if (it.depth == 0) 0 else j.tree_nodes;
++                const limit = if (it.depth == 0) 0 else shared_limit;
+                 ctx.grown = if (limit > 0) try select.grow(context.most_held + 1, cand, it.pending, per, limit, &ctx.held, &ctx.parents, &ctx.own) else 0;
+                 ctx.held_n = ctx.grown;
+             } else {
+diff --git a/zig/src/hip_serve/draft/shortlist.zig b/zig/src/hip_serve/draft/shortlist.zig
+index 5f0d44643..c69cb41e0 100644
+--- a/zig/src/hip_serve/draft/shortlist.zig
++++ b/zig/src/hip_serve/draft/shortlist.zig
+@@ -24,7 +24,7 @@ pub const Spec = struct {
+ 
+ pub const qwen4: Spec = .{ .vocab = vocab_qwen4, .head_rows = head_rows, .tail_lo = tail_lo, .tail_rows = tail_rows };
+ /// Muse-Glimmer 1.5 (200k frequency-ordered BPE + 2048 specials; all 15 active specials sit in 200000..200092).
+-pub const muse_glimmer: Spec = .{ .vocab = vocab_muse_glimmer, .head_rows = 81920, .tail_lo = 200000, .tail_rows = 256 };
++pub const muse_glimmer: Spec = .{ .vocab = vocab_muse_glimmer, .head_rows = 98304, .tail_lo = 200000, .tail_rows = 256 };
+ 
+ /// Returns the shortlist range spec for a supported vocabulary size, else null.
+ pub fn specFor(vocab: usize) ?Spec {
+@@ -168,11 +168,11 @@ test "inShortlist covers Qwen4 head and special tail ranges exclusively" {
+     try std.testing.expect(!inShortlist(vocab_qwen4));
+ }
+ 
+-test "Muse-Glimmer shortlist spec covers top 81920 BPE and 200000..200256 specials" {
++test "Muse-Glimmer shortlist spec covers top 98304 BPE and 200000..200256 specials" {
+     const sp = specFor(vocab_muse_glimmer).?;
+     try std.testing.expect(sp.contains(0));
+-    try std.testing.expect(sp.contains(81919));
+-    try std.testing.expect(!sp.contains(81920));
++    try std.testing.expect(sp.contains(98303));
++    try std.testing.expect(!sp.contains(98304));
+     try std.testing.expect(!sp.contains(199999));
+     try std.testing.expect(sp.contains(200000));
+     try std.testing.expect(sp.contains(200092));
+@@ -231,7 +231,7 @@ test "rowSlice computes exact device offsets for mlx, dense, bf16, and packed nv
+         .nvfp4 = .{ .codes = 0, .scale = 0, .tables = .bf16, .global = 0.25, .records = 0x100000, .col_fold = 0x90000000 },
+     };
+     const msl = headSlices(mg_nvfp4).?;
+-    try std.testing.expectEqual(@as(u32, 81920), msl.head.n);
++    try std.testing.expectEqual(@as(u32, 98304), msl.head.n);
+     try std.testing.expectEqual(@as(u32, 256), msl.tail.n);
+     try std.testing.expectEqual(@as(usize, 200000), msl.tail_lo);
+     try std.testing.expectEqual(@as(u64, 0x100000), msl.head.nvfp4.?.records);
