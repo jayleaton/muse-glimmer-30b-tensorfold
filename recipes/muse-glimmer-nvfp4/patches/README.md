@@ -1,17 +1,19 @@
 # Unified `release-v3` TensorFold Patch Series
 
-This directory holds the 159 linear `git format-patch` patches exported from the folded
+This directory holds the 160 linear `git format-patch` patches exported from the folded
 `muse-glimmer/release-v3` TensorFold branch (`059f31416041dbd3345baa8ebc8daa8bdd32d9f2`).
 Both `[engine.cuda]` (`gb10x1`, `sm_121`) and `[engine.hip]` (`r9700x1`, `gfx1201`) apply
 this single series onto the same pinned upstream base.
 
 - **Upstream repository:** `https://github.com/ashhart/TensorFold.git`
 - **Pinned base commit:** `c7c270d1652f30851310bdcef40ce1abda8afd3b`
-- **Patch count:** `159` (`0001`–`0159`)
-- **Verified tree SHA:** `2bad793ef6de945f58e50a2d9ac04a915db95631`
+- **Patch count:** `160` (`0001`–`0160`)
+- **Verified tree SHA:** `24ff43bf68662dde435cd65e2a408d77a68557ee`
 
 ## Highlights
 
+0. **HIP USB4/eGPU weight loader (`0160`):**
+   - `0160`: 1-slab aligned device weight allocation (`Loader.totalSlabBytes()`), layer-sized scratch reuse (`lm_head` packed in unused slab tail), 64 MiB pinned `hip.HostBuffer` H2D staging with unbuffered fallback, and periodic `ck.release()` every 10 layers.
 1. **`release-v3` Unified Fold (`0152`–`0159`):**
    - `0152` (`spark-prefill3`): 18,432-row prompt chunks, large-batch W4A4 / FP8 WHT-128 Q2 prompt attention & SwiGLU optimizations on CUDA (`+3.0%` to `+10.8%` cold prefill `4K`–`450K` over `release-v2`).
    - `0153` (`spark-x16`): M8a–M8g shared-KV multi-stream decode/verify, deferred FSK/norm fusion, and lower per-round latency (`-5.1%` code `x16`, `-4.1%` chat `x16`, `+7.0%` chat `x16` greedy, `+17.8%` code `x16` sampled, `+23.4%` chat `x16` sampled over `release-v2`).
@@ -36,5 +38,5 @@ git clone --filter=blob:none https://github.com/ashhart/TensorFold.git tf-check
 git -C tf-check checkout --detach c7c270d1652f30851310bdcef40ce1abda8afd3b
 git -C tf-check am --whitespace=nowarn /path/to/recipes/muse-glimmer-nvfp4/patches/*.patch
 git -C tf-check rev-parse HEAD^{tree}
-# Expected: 2bad793ef6de945f58e50a2d9ac04a915db95631
+# Expected: 24ff43bf68662dde435cd65e2a408d77a68557ee
 ```

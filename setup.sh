@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Clones upstream TensorFold at the pinned commit, applies the 159 release-v3 patches,
+# Clones upstream TensorFold at the pinned commit, applies the 160 release-v3 patches,
 # verifies the exact patched tree hash, and builds tensorfold-native (+ optional xgrammar
 # libtfgrammar.so) for CUDA (DGX Spark / sm_121) or HIP (Radeon AI PRO R9700 / gfx1201).
 #
@@ -22,7 +22,7 @@ patch_dir="$here/recipes/muse-glimmer-nvfp4/patches"
 
 tf_repo="https://github.com/ashhart/TensorFold.git"
 tf_rev="c7c270d1652f30851310bdcef40ce1abda8afd3b"
-patched_tree="2bad793ef6de945f58e50a2d9ac04a915db95631"
+patched_tree="24ff43bf68662dde435cd65e2a408d77a68557ee"
 default_zig="0.17.0"
 
 xgrammar_repo="https://github.com/mlc-ai/xgrammar"
@@ -36,8 +36,8 @@ usage() {
   cat <<'EOF'
 Usage: ./setup.sh [--target auto|spark|r9700] [ENGINE_DIR]
 
-Clones ashhart/TensorFold at c7c270d1652f, applies all 159 release-v3 patches,
-verifies exact tree 2bad793ef6de, and builds tensorfold-native (+ libtfgrammar.so).
+Clones ashhart/TensorFold at c7c270d1652f, applies all 160 release-v3 patches,
+verifies exact tree 24ff43bf6866, and builds tensorfold-native (+ libtfgrammar.so).
 
 Options:
   --target TARGET   auto (default), spark (CUDA), or r9700 (ROCm/HIP)
