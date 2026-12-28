@@ -1,0 +1,42 @@
+From 3326d1fd43558925976a8208c9ccec8df2865534 Mon Sep 17 00:00:00 2001
+From: max <picmax@gmail.com>
+Date: Sun, 27 Dec 2026 18:21:50 -0800
+Subject: [PATCH] muse-glimmer/hip: release the checkpoint once after the layer
+ loop
+
+ck.release() calls fadvise(POSIX_FADV_DONTNEED) on every shard file
+(safetensors.File.releaseExcept -> checkpoint_drop.drop). Called at the
+end of each of the 52 layers, it wipes the page cache and the readahead
+state of all five shards after every layer, so the next layer's lazy
+mmap faults start cold again.
+
+On a Radeon AI PRO R9700 with the shards on a Lenovo X800 NVMe, startup
+measured 683 s from launch to /health, and strace counted 35 fadvise64
+calls in the first 25 s of the load. Moving the call after the loop
+(one release for the whole text load, as the vision tower already does)
+gave 64-70 s from an evicted page cache and 41.5 s with the shards
+cached, with identical outputs (chat smoke test unchanged).
+
+Releasing once after the load keeps the room-for-unified-memory intent
+of the original call; only the per-layer page-cache wipe is gone.
+---
+ zig/src/families/muse_glimmer/hip/weights.zig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/zig/src/families/muse_glimmer/hip/weights.zig b/zig/src/families/muse_glimmer/hip/weights.zig
+index 17e83ce61..202199d17 100644
+--- a/zig/src/families/muse_glimmer/hip/weights.zig
++++ b/zig/src/families/muse_glimmer/hip/weights.zig
+@@ -235,8 +235,8 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, r: *const hip.Runtime, dir: []co
+             .mlp_up = try x.proj(try n(&b2, lp, "mlp.up_proj"), c.intermediate, c.hidden, if (i >= 4 and i + 1 < c.layers) .fp8_col else .col),
+             .mlp_down = try x.proj(try n(&b2, lp, "mlp.down_proj"), c.hidden, c.intermediate, if (i >= 4 and i + 1 < c.layers) .col else if (i >= 2 and i < 4) .g128 else .none),
+         };
+-        ck.release();
+     }
++    ck.release();
+     return w;
+ }
+ 
+-- 
+2.53.0
+
