@@ -40,7 +40,7 @@ cd muse-glimmer-30b-tensorfold
 
 `./run.sh start` auto-detects NVIDIA CUDA (`spark`) or AMD ROCm/HIP (`r9700`), downloads and SHA-256-verifies both
 Hugging Face repositories into `$HOME/models`, clones and patches TensorFold to the verified engine tree
-(`c36a4eab611c`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
+(`088a80245af7`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
 OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health` / `/v1/models` is ready.
 
 > **Prerequisites (Linux):** Zig `0.17.0` (`./setup.sh` prints the exact install snippet if missing), CUDA Toolkit
@@ -61,7 +61,7 @@ OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health
 
 # Or run the individual stages manually
 ./fetch.sh "$HOME/models"                           # download & SHA-256 verify weights + DFlash-2 assistant
-./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 162 patches, build engine + xgrammar
+./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 163 patches, build engine + xgrammar
 ```
 
 Set `XGRAMMAR=none` when running `./setup.sh` or `./run.sh start` if you want to skip building `libtfgrammar.so`.
@@ -106,6 +106,16 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
   }'
 ```
 
+### JSON output (`response_format`) and tools that force it
+
+Before patch `0163` the grammar held the reply from its first token, so the model could write neither its thought nor the
+header of its answer. With `response_format` it could return `{}`, leave out required fields, or run to `max_tokens`.
+Patch `0163` fixes this.
+
+If you cannot rebuild, do not force a JSON format: ask for JSON in the prompt and leave `response_format` out. In
+[Hindsight](https://github.com/hindsightai/hindsight), which sends `{"type": "json_object"}` by default, set
+`HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE=false`.
+
 ## Architecture & What's New in `release-v3`
 
 Muse-Glimmer-1.5-30B-NVFP4 is a dense 30B hybrid-attention multimodal model (52 layers: 39 sliding-window RoPE
@@ -114,9 +124,9 @@ layers with window 2,048 + 13 global NoPE layers; 32 Q heads, 2 KV heads, head d
 decode weight read per token).
 
 Both targets build from the exact same pinned TensorFold engine tree: upstream base
-`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 162 linear patches in
+`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 163 linear patches in
 [`recipes/muse-glimmer-nvfp4/patches/`](recipes/muse-glimmer-nvfp4/patches/README.md) -> verified tree
-`c36a4eab611cdaa0c53b53aebe3221ede42aaa84` (`release-v3` `059f314160` + cold-start & HIP calibration consistency `0160`–`0161` + split-round HIP `xsc` stride fix `0162`).
+`088a80245af774e3b8b545ac7c681112e472bb92` (`release-v3` `059f314160` + cold-start & HIP calibration consistency `0160`–`0161` + split-round HIP `xsc` stride fix `0162` + `response_format` on recipient replies `0163`).
 
 | Subsystem | 1x DGX Spark (`gb10x1`, CUDA `sm_121`) | 1x Radeon AI PRO R9700 (`r9700x1`, HIP `gfx1201`) |
 | --- | --- | --- |
@@ -143,6 +153,8 @@ Automated kit gate & soak summary (`recipe results receipts/*/gate*.json receipt
 <!-- recipe:results:end -->
 
 ### Target Summary (`release-v3`, commit `059f314160`, tree `2bad793ef6de`)
+
+Measured before patch `0163`, which changes only the server's handling of `response_format`.
 
 | Target | Profile & Engine | Analytical Plain Decode Roof (`14.914 GB/tok`) | Single-Stream Drafted Decode (`x1`) | Concurrent Aggregate (`x16`) | Cold Prefill (`4K` / `32K` / `106K` / `450K–460K`) | NVMe Restore | `% of roof` | Gates & Quality | Receipts |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |
@@ -234,7 +246,7 @@ recipe soak --recipe recipes/muse-glimmer-nvfp4 --hardware gb10x1 default engine
 | --- | --- |
 | `run.sh`, `fetch.sh`, `setup.sh` | Self-contained one-command lifecycle CLI, SHA-256 weight fetcher, and CUDA/HIP patch+build script |
 | `recipes/muse-glimmer-nvfp4/recipe.toml` | Unified schema-2 recipe manifest (`gb10x1` CUDA + `r9700x1` HIP) |
-| `recipes/muse-glimmer-nvfp4/patches/` | 162 linear TensorFold patches (`c7c270d165` -> tree `c36a4eab611c`) |
+| `recipes/muse-glimmer-nvfp4/patches/` | 163 linear TensorFold patches (`c7c270d165` -> tree `088a80245af7`) |
 | `recipes/muse-glimmer-nvfp4/gates/` | Conformance profile, deterministic token hashes, and vision test fixture |
 | `recipes/muse-glimmer-nvfp4/config/weights.sha256` | Verified SHA-256 manifest for `meta-models/Muse-Glimmer-1.5-30B-NVFP4` |
 | `recipes/muse-glimmer-nvfp4/bench/` | Coding-workflow acceptance harness (Gates A–D) |
