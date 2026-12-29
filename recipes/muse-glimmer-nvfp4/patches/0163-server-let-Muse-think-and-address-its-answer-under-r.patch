@@ -1,0 +1,766 @@
+From be2aec4fe61d33acedaadc2614b60ec03cb7bad1 Mon Sep 17 00:00:00 2001
+From: ashhart <71890694+ashhart@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:05:21 +0000
+Subject: [PATCH] server: let Muse think and address its answer under
+ response_format
+
+A structured request compiled to a bare grammar that held the reply from its
+first token. A model that writes messages to recipients starts with a header,
+so it could write neither its thought nor ` to=user<|message|>`. Thinking was
+lost, and after a prompt that had opened `to=self` the JSON came back as
+reasoning_content with an empty content.
+
+recipient_grammar.zig puts the request's grammar inside the reply's messages:
+with thinking on one optional thought, then the answer's header, then the
+value, held to the same schema, regex, choices or EBNF as before. The reader
+takes all that follows that header as the content, so a string that spells a
+marker no longer cuts the value. A raw prompt, an answer the prompt opened and
+grammar_budget keep the bare grammar, and other families do not change.
+
+A structural_tag keeps its own grammar too. Its reply is free text outside the
+tagged regions, so the model writes its messages, tool calls included.
+
+The tests cover every structured field, both headers, cuts by max_tokens and
+streams at three strides. In test-grammar-tools a real libtfgrammar gives the
+value the bare grammar's masks at each character. test-recipient-grammar-host
+runs the host tests alone.
+
+(cherry picked from commit 5c305c03c9f2df0e40bb6d7db57068dfee77aa4b)
+
+[Backported to c7c270d1652f + 162 recipe patches: only this fix's own lines are
+kept where the original touches newer code, and Reading.of has no `thinking`
+argument in this tree.]
+---
+ docs/api.md                                   |   7 +
+ zig/build/server.zig                          |   1 +
+ zig/src/core/engine_request_controls.zig      |   2 +
+ zig/src/server/chat.zig                       |   5 +-
+ zig/src/server/recipient_grammar.zig          |  83 ++++++
+ zig/src/server/recipient_grammar_test.zig     | 282 ++++++++++++++++++
+ .../recipient_grammar_xgrammar_test.zig       | 115 +++++++
+ zig/src/server/recipient_reply.zig            |  17 ++
+ zig/src/server/recipient_reply_test.zig       |   4 +-
+ zig/src/server/root.zig                       |   1 +
+ zig/src/server/server.zig                     |   5 +-
+ zig/src/server/tool_grammar_xgrammar_test.zig |  10 +-
+ 12 files changed, 524 insertions(+), 8 deletions(-)
+ create mode 100644 zig/src/server/recipient_grammar.zig
+ create mode 100644 zig/src/server/recipient_grammar_test.zig
+ create mode 100644 zig/src/server/recipient_grammar_xgrammar_test.zig
+
+diff --git a/docs/api.md b/docs/api.md
+index 188276c5c..6bc178859 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -1077,6 +1077,13 @@ back to the host before each verify, the grammar cuts the ones it rejects and dr
+ closing markup), and each row's logits are masked before its draw, so drafted, `"draft": false` and concurrent replies
+ are the same.
+ 
++Muse models write a reply as messages to recipients, so the native server's grammar covers those messages too. With
++thinking on, a structured chat reply may open with one thought (`to=self`), returned as `reasoning_content`; the
++answer's header must follow, then only the value, returned whole as `content` even when a string in it spells one of the
++model's markers. With `grammar_budget: true` the value starts at the reply's first token, with no thought. A raw
++`/v1/completions` prompt gets the grammar alone, as its client writes the header. A `structural_tag` reply (below) is
++free text, so it keeps every message the model writes, tool calls included.
++
+ The native server also takes `response_format: {"type": "structural_tag", "structures": [...], "triggers": [...]}` on
+ `/v1/chat/completions` and `/v1/completions`. The reply is free text, and each structure's `begin` string opens a region
+ that must be JSON matching its `schema` and close with its `end` string. Each structure is
+diff --git a/zig/build/server.zig b/zig/build/server.zig
+index 3c1d127a0..c921290bc 100644
+--- a/zig/build/server.zig
++++ b/zig/build/server.zig
+@@ -192,6 +192,7 @@ fn lingChat(b: *std.Build, server: *std.Build.Module) *std.Build.Module {
+ /// Tool parsing and actual chat visibility checks share the aggregate's real modules.
+ pub fn toolHostTests(b: *std.Build, parser: *std.Build.Module, server: *std.Build.Module, all: *std.Build.Step) void {
+     @import("host_ci.zig").toolGuards(b, server, all);
++    b.step("test-recipient-grammar-host", "Muse replies under response_format: the grammar the engine gets and the reply read back, no run").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server, .filters = &.{ "recipient grammar:", "recipient replies:", "recipient cut:", "structure field:" } })).step);
+     const media = b.step("test-media-prefix-host", "Full media cache identities and literal template markers without devices");
+     media.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server, .filters = &.{ "media prefix:", "image_key.", "images_video_marker_test.", "audio." } })).step);
+     media.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server.import_table.get("engine_api").?, .filters = &.{ "media prefix:", "queued cache:" } })).step);
+diff --git a/zig/src/core/engine_request_controls.zig b/zig/src/core/engine_request_controls.zig
+index a47bfbc29..a3befd98d 100644
+--- a/zig/src/core/engine_request_controls.zig
++++ b/zig/src/core/engine_request_controls.zig
+@@ -38,6 +38,8 @@ pub const Structure = struct {
+     compiled: ?grammar.Compiled = null,
+     /// grammar_budget: mask tokens after which the reply could no longer complete within its token limits.
+     budget: bool = false,
++    /// What it holds on a model that writes messages to recipients: the answer alone, or its reply's messages too.
++    holds: enum { reply, answer, messages } = .reply,
+ 
+     pub fn free(st: Structure) void {
+         if (st.compiled) |g| g.free();
+diff --git a/zig/src/server/chat.zig b/zig/src/server/chat.zig
+index ec1741295..813496a20 100644
+--- a/zig/src/server/chat.zig
++++ b/zig/src/server/chat.zig
+@@ -445,7 +445,7 @@ pub fn prepare(srv: *Server, cx: *Cx, initial: Input, gone: anytype) Failure!Pre
+     if (request.handoff != null and input.max_tokens != null and input.max_tokens.? > 1)
+         return cx.refuse("kv_transfer_params.mcdma_handoff: max_tokens/max_completion_tokens must be at most 1; this request exports a prompt state");
+     if (request.handoff != null) request.max_tokens = @min(request.max_tokens, 1);
+-    try srv.checkFeatures(cx, f, input.tools.len > 0, reasoning, rendered.ids, input.tools, &request);
++    try srv.checkFeatures(cx, f, input.tools.len > 0, reasoning, if (input.prompt == null) rendered.ids else &.{}, input.tools, &request);
+     server_mod.nameStructure(input.format, &request);
+     errdefer srv.release(false, request);
+     if (reasoning) {
+@@ -526,6 +526,9 @@ pub fn generate(srv: *Server, cx: *Cx, prepared: Prepared, sink: ?Sink, gone: an
+     defer if (gen.incremental) |*s| s.deinit();
+     gen.call_end = @import("chat_inkling2.zig").callEnd(srv, gen.required, request.structure);
+     if (srv.recipients and input.prompt == null) gen.recipient = try recipient_reply.Reading.of(a, srv.text, request.prompt, input.tools);
++    if (gen.recipient) |*r| if (request.structure) |st| {
++        r.holds = st.holds;
++    };
+     if (@import("stream_tool_bridge.zig").eligible(&gen)) gen.incremental = try @import("stream_tool_bridge.zig").Stream.init(&gen);
+     var stop_hook: StopHook = .{ .srv = srv, .stops = .{ .strings = stops_opt.strings } };
+     if (gen.incremental != null) {
+diff --git a/zig/src/server/recipient_grammar.zig b/zig/src/server/recipient_grammar.zig
+new file mode 100644
+index 000000000..a73e06cd6
+--- /dev/null
++++ b/zig/src/server/recipient_grammar.zig
+@@ -0,0 +1,83 @@
++//! Structured output from a model that writes messages to recipients (Muse): the grammar holds its answer's text.
++const std = @import("std");
++const api = @import("engine_api");
++const json = @import("json");
++const errors = @import("errors.zig");
++const grammar = @import("grammar.zig");
++const recipient_reply = @import("recipient_reply.zig");
++const tool_grammar = @import("tool_grammar.zig");
++const Server = @import("server.zig").Server;
++const Allocator = std.mem.Allocator;
++const Value = json.Value;
++const Cx = errors.Cx;
++
++const tag_open = "{\"type\":\"structural_tag\",\"format\":";
++const sequence = "{\"type\":\"sequence\",\"elements\":[";
++const schema_open = "{\"type\":\"json_schema\",\"json_schema\":";
++/// The blanks a bare JSON grammar takes between two tokens (tf_grammar.cc BLANKS).
++const schema_close = ",\"max_whitespace_cnt\":32}";
++
++fn constant(comptime text: []const u8) []const u8 {
++    return "{\"type\":\"const_string\",\"value\":\"" ++ text ++ "\"}";
++}
++
++const next_header = constant("<|start|>assistant");
++
++/// A thought from `begin` to its end, then the next header's start. The reader ends a thought at any marker.
++fn thought(comptime begin: []const u8) []const u8 {
++    return "{\"type\":\"tag\",\"begin\":\"" ++ begin ++ "\",\"content\":{\"type\":\"any_text\"," ++
++        "\"excludes\":[\"<|start|>\",\"<|eot|>\"]},\"end\":\"<|eom|>\"}," ++ next_header;
++}
++
++const may_think = "{\"type\":\"optional\",\"content\":" ++ sequence ++ thought(" to=self<|message|>") ++ "]}},";
++const rest_of_thought = thought("") ++ ",";
++/// The headers the reader takes as an answer's: to the user, or to no one named.
++const header = "{\"type\":\"or\",\"elements\":[" ++ constant(" to=user<|message|>") ++ "," ++ constant("<|message|>") ++ "]},";
++
++/// `s` compiled for a chat's `prompt` (empty: a raw prompt), inside the messages its reply still has to write.
++pub fn structure(srv: *Server, cx: *Cx, f: Value, s: grammar.Spec, prompt: []const u32, thinking: bool) errors.Refused!api.Structure {
++    if (!srv.recipients or prompt.len == 0) return srv.compiledStructure(cx, s.kind, s.text, s.field, thinking);
++    // its text is free, so the model writes its messages, calls included, as it would with no format
++    if (s.kind == .structural_tag) return srv.compiledStructure(cx, s.kind, s.text, s.field, false);
++    const lead = (try recipient_reply.Reading.of(cx.a, srv.text, prompt, &.{})).lead;
++    // grammar_budget's limits were set on bare grammars, never on a thought's free text: it keeps `s` alone
++    const budget = if (f.get("grammar_budget")) |b| b.truthy() else false;
++    const text = if (budget) null else try wrapped(cx.a, s, recipient_reply.placeAfter(lead), thinking);
++    var st = try srv.compiledStructure(cx, if (text == null) s.kind else .structural_tag, text orelse s.text, s.field, false);
++    st.holds = if (text == null) .answer else .messages;
++    return st;
++}
++
++/// The structural tag for a reply that goes on from `place`: a thought, the answer's header, then `s`.
++pub fn wrapped(a: Allocator, s: grammar.Spec, place: recipient_reply.Place, thinking: bool) Allocator.Error!?[]const u8 {
++    const before: []const u8 = switch (place) {
++        .header => if (thinking) may_think else "",
++        .thought => rest_of_thought,
++        .text => return null, // the answer's header is written: `s` alone
++    };
++    return try std.mem.concat(a, u8, &.{ tag_open, sequence, before, header, try body(a, s), "]}}" });
++}
++
++/// `s` as a structural tag's format. A schema's bytes go in as they are, so it admits what it admits alone.
++fn body(a: Allocator, s: grammar.Spec) Allocator.Error![]const u8 {
++    return switch (s.kind) {
++        .json => schema_open ++ "{\"type\":\"object\"}" ++ schema_close,
++        .json_schema => try std.mem.concat(a, u8, &.{ schema_open, s.text, schema_close }),
++        .regex => try format(a, try tool_grammar.node(a, "regex", &.{.{ "pattern", .{ .string = s.text } }})),
++        .grammar => try format(a, try tool_grammar.node(a, "grammar", &.{.{ "grammar", .{ .string = s.text } }})),
++        .choice => try choice(a, s.text),
++        .structural_tag => unreachable, // `structure` sends it as it is
++    };
++}
++
++/// grammar.spec's list of strings, each a constant.
++fn choice(a: Allocator, text: []const u8) Allocator.Error![]const u8 {
++    const options = (try json.parse(a, text)).ok.array;
++    const constants = try a.alloc(Value, options.len);
++    for (options, constants) |o, *c| c.* = try tool_grammar.constant(a, o.string);
++    return format(a, try tool_grammar.node(a, "or", &.{.{ "elements", .{ .array = constants } }}));
++}
++
++fn format(a: Allocator, v: Value) Allocator.Error![]const u8 {
++    return json.stringify(a, v, .{ .ascii = false, .compact = true });
++}
+diff --git a/zig/src/server/recipient_grammar_test.zig b/zig/src/server/recipient_grammar_test.zig
+new file mode 100644
+index 000000000..7ac682b73
+--- /dev/null
++++ b/zig/src/server/recipient_grammar_test.zig
+@@ -0,0 +1,282 @@
++//! Structured output on a recipient model: the grammar its engine gets, and the reply read whole and streamed.
++const std = @import("std");
++const api = @import("engine_api");
++const lanes = @import("lanes");
++const json = @import("json");
++const errors = @import("errors.zig");
++const grammar = @import("grammar.zig");
++const harness = @import("recipient_reply_test.zig");
++const openai = @import("openai.zig");
++const recipient_grammar = @import("recipient_grammar.zig");
++const recipient_reply = @import("recipient_reply.zig");
++const Server = @import("server.zig").Server;
++const Conn = @import("http_conn.zig").Conn;
++const Allocator = std.mem.Allocator;
++const Text = harness.Text;
++const expectEqual = std.testing.expectEqual;
++const expectEqualStrings = std.testing.expectEqualStrings;
++
++const tag = "{\"type\":\"structural_tag\",\"format\":";
++const thought = "{\"type\":\"tag\",\"begin\":\" to=self<|message|>\",\"content\":{\"type\":\"any_text\"," ++
++    "\"excludes\":[\"<|start|>\",\"<|eot|>\"]},\"end\":\"<|eom|>\"},{\"type\":\"const_string\",\"value\":\"<|start|>assistant\"}";
++const optional = "{\"type\":\"optional\",\"content\":{\"type\":\"sequence\",\"elements\":[" ++ thought ++ "]}},";
++const opened = "{\"type\":\"tag\",\"begin\":\"\",\"content\":{\"type\":\"any_text\",\"excludes\":[\"<|start|>\",\"<|eot|>\"]}," ++
++    "\"end\":\"<|eom|>\"},{\"type\":\"const_string\",\"value\":\"<|start|>assistant\"},";
++const header = "{\"type\":\"or\",\"elements\":[{\"type\":\"const_string\",\"value\":\" to=user<|message|>\"}," ++
++    "{\"type\":\"const_string\",\"value\":\"<|message|>\"}]},";
++const any_object = "{\"type\":\"json_schema\",\"json_schema\":{\"type\":\"object\"},\"max_whitespace_cnt\":32}";
++
++fn whole(comptime before: []const u8, comptime body: []const u8) []const u8 {
++    return tag ++ "{\"type\":\"sequence\",\"elements\":[" ++ before ++ header ++ body ++ "]}}";
++}
++
++test "recipient grammar: a prompt leaves a header, the rest of a thought, or an open message's text" {
++    const cases = [_]struct { []const u8, recipient_reply.Place }{
++        .{ "assistant", .header },
++        .{ "assistant to=self<|message|>", .thought },
++        .{ "assistant to=self<|message|>So far", .thought },
++        .{ "assistant to=user<|message|>", .text },
++        .{ "assistant<|message|>{\"a\":", .text },
++        .{ "assistant to=get_weather<|message|>", .text },
++        .{ "assistant to=self", .text },
++        .{ "user", .text },
++        .{ "", .text },
++    };
++    for (cases) |c| try expectEqual(c[1], recipient_reply.placeAfter(c[0]));
++}
++
++test "recipient grammar: every kind after a thought and the answer's header, a schema's bytes as they were" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const schema = "{\"type\": \"object\", \"properties\": {\"n\": {\"maximum\": 18446744073709551615}, \"é\": {}}}";
++    const cases = [_]struct { grammar.Spec, []const u8 }{
++        .{ .{ .kind = .json }, whole(optional, any_object) },
++        .{ .{ .kind = .json_schema, .text = schema }, whole(optional, "{\"type\":\"json_schema\",\"json_schema\":" ++ schema ++ ",\"max_whitespace_cnt\":32}") },
++        .{ .{ .kind = .regex, .text = "\"\\d+\"" }, whole(optional, "{\"type\":\"regex\",\"pattern\":\"\\\"\\\\d+\\\"\"}") },
++        .{ .{ .kind = .grammar, .text = "root ::= \"a\"\n" }, whole(optional, "{\"type\":\"grammar\",\"grammar\":\"root ::= \\\"a\\\"\\n\"}") },
++        .{ .{ .kind = .choice, .text = "[\"a/b\", \"q\\\"é\"]" }, whole(optional, "{\"type\":\"or\",\"elements\":[" ++
++            "{\"type\":\"const_string\",\"value\":\"a/b\"},{\"type\":\"const_string\",\"value\":\"q\\\"é\"}]}") },
++    };
++    for (cases) |c| try expectEqualStrings(c[1], (try recipient_grammar.wrapped(a, c[0], .header, true)).?);
++    // no thought with thinking off; one the prompt opened is finished first; an open answer takes `s` alone
++    const spec: grammar.Spec = .{ .kind = .json };
++    try expectEqualStrings(whole("", any_object), (try recipient_grammar.wrapped(a, spec, .header, false)).?);
++    for ([_]bool{ true, false }) |thinking| {
++        try expectEqualStrings(whole(opened, any_object), (try recipient_grammar.wrapped(a, spec, .thought, thinking)).?);
++        try expectEqual(@as(?[]const u8, null), try recipient_grammar.wrapped(a, spec, .text, thinking));
++    }
++}
++
++/// An engine that answers `reply`, `stride` tokens at a time, and keeps the structure its request came with.
++const Stub = struct {
++    a: Allocator,
++    reply: []const u32,
++    stride: usize,
++    structure: ?api.Structure = null,
++
++    fn engine(s: *Stub) api.Engine {
++        return .{ .ctx = s, .vtable = &.{ .info = info, .submit = submit, .cancel = cancel, .status = status, .memory = memory } };
++    }
++    fn info(_: *anyopaque) api.Info {
++        return .{ .context_window = 4096, .structures = true };
++    }
++    fn submit(ctx: *anyopaque, id: api.Id, request: *const api.Request, sink: api.Sink) api.SubmitError!void {
++        const s: *Stub = @ptrCast(@alignCast(ctx));
++        s.structure = request.structure;
++        if (s.structure) |*st| st.text = s.a.dupe(u8, st.text) catch return error.Busy;
++        sink.event(sink.ctx, id, &.{ .prefilled = 0 });
++        var at: usize = 0;
++        while (at < s.reply.len) : (at = @min(at + s.stride, s.reply.len)) {
++            sink.event(sink.ctx, id, &.{ .tokens = s.reply[at..@min(at + s.stride, s.reply.len)] });
++        }
++        const ended = s.reply[s.reply.len - 1] == 303;
++        sink.event(sink.ctx, id, &.{ .finished = .{ .reason = if (ended) .stop else .length } });
++    }
++    fn cancel(_: *anyopaque, _: api.Id) void {}
++    fn status(_: *anyopaque, out: *api.Status, _: []u32) void {
++        out.* = .{};
++    }
++    fn memory(_: *anyopaque, _: bool) ?api.Memory {
++        return null;
++    }
++};
++
++const Sent = struct { shown: harness.Shown, structure: ?api.Structure };
++
++/// `body` answered with `reply` by a server whose grammar library is the stand-in; every compile is freed.
++fn send(a: Allocator, settings: Text, chat: bool, reply: []const u8, stride: usize, body: []const u8) !Sent {
++    const fake = lanes.grammar_fake;
++    const old = fake.install();
++    defer _ = lanes.grammar.swapLibrary(old);
++    var compiler = fake.compiler();
++    var text = settings;
++    var stub: Stub = .{ .a = a, .reply = try text.tokens(a, reply), .stride = stride };
++    const srv = try Server.init(std.testing.allocator, std.testing.io, stub.engine(), text.text(), .{
++        .served_name = "test-model",
++        .model_ids = &.{"test-model"},
++        .enable_thinking = true,
++        .use_drafts = false,
++    }, null);
++    defer srv.deinit();
++    srv.grammars = &compiler;
++    srv.close_id = 305; // a tokenizer that has `</think>` too, which no message to a recipient ends with
++    var conn: Conn = .{ .fd = -1, .peer = "", .buf = &.{}, .gpa = a };
++    var shown: harness.Shown = .{};
++    errdefer shown.deinit();
++    openai.run(srv, a, shown.out(), .{ .conn = &conn }, chat, (try json.parse(a, body)).ok);
++    try expectEqual(fake.compiles, fake.frees);
++    return .{ .shown = shown, .structure = stub.structure };
++}
++
++const ask = "{\"model\":\"test-model\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"max_tokens\":1024";
++const object = ",\"response_format\":{\"type\":\"json_object\"}";
++const no_thinking = ",\"chat_template_kwargs\":{\"enable_thinking\":false}";
++const weather = ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\"," ++
++    "\"properties\":{\"city\":{\"type\":\"string\"}}}}}]";
++const to_user: Text = .{ .prompt = "prompt<|start|>assistant to=user<|message|>" };
++const to_self: Text = .{ .prompt = "prompt<|start|>assistant to=self<|message|>" };
++
++test "recipient grammar: each structured field reaches the engine inside the reply's messages, by its own name" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const cases = [_]struct { sent: []const u8, field: []const u8, body: []const u8 }{
++        .{ .sent = object, .field = "response_format", .body = any_object },
++        .{ .sent = ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"n\",\"schema\":{\"type\":\"object\"}}}", .field = "response_format", .body = "{\"type\":\"json_schema\",\"json_schema\":{\"type\": \"object\"},\"max_whitespace_cnt\":32}" },
++        .{ .sent = ",\"guided_json\":{\"type\":\"object\"}", .field = "guided_json", .body = "{\"type\":\"json_schema\",\"json_schema\":{\"type\": \"object\"},\"max_whitespace_cnt\":32}" },
++        .{ .sent = ",\"guided_regex\":\"a+\"", .field = "guided_regex", .body = "{\"type\":\"regex\",\"pattern\":\"a+\"}" },
++        .{ .sent = ",\"guided_choice\":[\"yes\"]", .field = "guided_choice", .body = "{\"type\":\"or\",\"elements\":[{\"type\":\"const_string\",\"value\":\"yes\"}]}" },
++        .{ .sent = ",\"guided_grammar\":\"root ::= \\\"a\\\"\"", .field = "guided_grammar", .body = "{\"type\":\"grammar\",\"grammar\":\"root ::= \\\"a\\\"\"}" },
++        .{ .sent = ",\"structured_outputs\":{\"json_object\":true}", .field = "structured_outputs", .body = any_object },
++    };
++    for (cases) |c| for ([_]bool{ true, false }) |thinking| {
++        var got = try send(a, .{}, true, " to=user<|message|>{}<|eot|>", 4096, try std.mem.concat(a, u8, &.{ ask, c.sent, if (thinking) "}" else no_thinking ++ "}" }));
++        defer got.shown.deinit();
++        try expectEqual(@as(u16, 200), got.shown.status);
++        const st = got.structure.?;
++        try expectEqual(grammar.Kind.structural_tag, st.kind);
++        try expectEqualStrings(c.field, st.field);
++        try expectEqual(@as(?u32, null), st.after);
++        try std.testing.expect(st.holds == .messages and !st.budget);
++        const before = if (thinking) optional else "";
++        try expectEqualStrings(try std.mem.concat(a, u8, &.{ tag, "{\"type\":\"sequence\",\"elements\":[", before, header, c.body, "]}}" }), st.text);
++        try expectEqualStrings("{}", got.shown.content.items);
++    };
++}
++
++test "recipient grammar: a raw prompt, an open answer, a budget and other families keep the request's own grammar" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const raw = "{\"model\":\"test-model\",\"prompt\":\"prompt<|start|>assistant\",\"max_tokens\":64" ++ object ++ "}";
++    const cases = [_]struct { text: Text, chat: bool = true, body: []const u8, holds: @FieldType(api.Structure, "holds"), budget: bool = false }{
++        .{ .text = .{}, .chat = false, .body = raw, .holds = .reply },
++        .{ .text = to_user, .body = ask ++ object ++ "}", .holds = .answer },
++        .{ .text = .{}, .body = ask ++ object ++ ",\"grammar_budget\":true}", .holds = .answer, .budget = true },
++        .{ .text = to_self, .body = ask ++ object ++ ",\"grammar_budget\":true}", .holds = .answer, .budget = true },
++        .{ .text = .{ .harmony = true }, .body = ask ++ object ++ no_thinking ++ "}", .holds = .reply },
++    };
++    for (cases) |c| {
++        var got = try send(a, c.text, c.chat, "{\"a\":\"<|eom|>\"}", 4096, c.body);
++        defer got.shown.deinit();
++        try expectEqual(@as(u16, 200), got.shown.status);
++        const st = got.structure.?;
++        try expectEqual(grammar.Kind.json, st.kind);
++        try expectEqualStrings("", st.text);
++        try expectEqual(c.holds, st.holds);
++        try expectEqual(c.budget, st.budget);
++        if (st.holds != .answer) continue;
++        try expectEqualStrings("{\"a\":\"<|eom|>\"}", got.shown.content.items);
++        try expectEqualStrings("", got.shown.reasoning.items);
++    }
++    // a required call's grammar is the tool's: its messages still end where the model ends them
++    var call = try send(a, .{}, true, " to=user<|message|>Hi.<|eot|>", 4096, ask ++ weather ++ ",\"tool_choice\":\"required\"}");
++    defer call.shown.deinit();
++    try expectEqual(@as(@FieldType(api.Structure, "holds"), .reply), call.structure.?.holds);
++}
++
++test "recipient grammar: whole and streamed, the value is the content byte for byte and the thought is the reasoning" {
++    const markup = "{\"m\": \"<|eom|> <|eot> <|start|>assistant to=self<|message|> <|\", \"n\": [1, 2]}";
++    const call = "<atem:function_calls>\n<atem:invoke name=\"get_weather\">\n</atem:invoke>\n</atem:function_calls>";
++    const choose = ",\"guided_choice\":[\"<atem:function_calls>\\n<atem:invoke name=\\\"get_weather\\\">\\n</atem:invoke>\\n</atem:function_calls>\"]";
++    const hm = " to=self<|message|>Hm <b> <|e.<|eom|><|start|>assistant";
++    const Case = struct { text: Text = .{}, reply: []const u8, sent: []const u8 = object, content: []const u8, reasoning: []const u8 = "", max: usize = 1024, cut: bool = false };
++    const cases = [_]Case{
++        .{ .reply = hm ++ " to=user<|message|>" ++ markup ++ "<|eot|>", .content = markup, .reasoning = "Hm <b> <|e." },
++        .{ .reply = hm ++ "<|message|>" ++ markup ++ "<|eot|>", .content = markup, .reasoning = "Hm <b> <|e." },
++        .{ .reply = " to=user<|message|>" ++ markup ++ "<|eot|>", .sent = object ++ no_thinking, .content = markup },
++        .{ .reply = " to=user<|message|>" ++ call ++ "<|eot|>", .sent = choose ++ weather, .content = call },
++        .{ .text = to_self, .reply = "Hm.<|eom|><|start|>assistant to=user<|message|>" ++ markup ++ "<|eot|>", .content = markup, .reasoning = "Hm." },
++        .{ .text = to_user, .reply = markup ++ "<|eot|>", .content = markup },
++        // max_tokens inside the thought, inside the answer's header, and after a marker in the value
++        .{ .reply = " to=self<|message|>Hm and more<|eom|>", .max = 12, .content = "", .reasoning = "Hm", .cut = true },
++        .{ .reply = " to=self<|message|>Hm<|eom|><|start|>assistant to=user<|message|>{}<|eot|>", .max = 28, .content = "", .reasoning = "Hm", .cut = true },
++        .{ .reply = " to=user<|message|>{\"m\": \"a<|eom|>b\"}<|eot|>", .max = 18, .content = "{\"m\": \"a<|eom|>", .cut = true },
++    };
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    for (cases) |c| for ([_]usize{ 0, 1, 7, 4096 }) |stride| { // 0: not streamed
++        const stream = if (stride > 0) ",\"stream\":true}" else "}";
++        const start = ask[0 .. ask.len - "1024".len];
++        const body = try std.fmt.allocPrint(a, "{s}{d}{s}{s}", .{ start, c.max, c.sent, stream });
++        var got = try send(a, c.text, true, c.reply, if (stride > 0) stride else 4096, body);
++        defer got.shown.deinit();
++        try expectEqualStrings(c.content, got.shown.content.items);
++        try expectEqualStrings(c.reasoning, got.shown.reasoning.items);
++        try expectEqual(@as(usize, 0), got.shown.calls);
++        try expectEqual(c.cut, got.shown.length);
++    };
++}
++
++test "recipient grammar: a streamed value only grows, and a read that goes on equals a fresh one at every length" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const value = "{\"m\": \"<|eom|>\n\n<|start|>x<|message|>\"} ";
++    const replies = [_]struct { lead: []const u8, holds: @FieldType(api.Structure, "holds"), text: []const u8, thought: []const u8 }{
++        .{ .lead = "assistant", .holds = .messages, .text = " to=self<|message|>So. <|eom|><|start|>assistant to=user<|message|>" ++ value, .thought = "So." },
++        .{ .lead = "assistant to=self<|message|>", .holds = .messages, .text = "So. <|eom|><|start|>assistant<|message|>" ++ value, .thought = "So." },
++        .{ .lead = "assistant", .holds = .answer, .text = value, .thought = "" },
++    };
++    for (replies) |r| {
++        var going: recipient_reply.Reading = .{ .lead = r.lead, .holds = r.holds };
++        var last: []const u8 = "";
++        for (1..r.text.len + 1) |n| {
++            var fresh: recipient_reply.Reading = .{ .lead = r.lead, .holds = r.holds };
++            const want = try fresh.split(a, r.text[0..n], .streaming);
++            const got = try going.split(a, r.text[0..n], .streaming);
++            try expectEqualStrings(want.answer, got.answer);
++            try expectEqualStrings(want.reasoning, got.reasoning);
++            try std.testing.expect(std.mem.startsWith(u8, got.answer, last));
++            last = try a.dupe(u8, got.answer);
++        }
++        const done = try going.split(a, r.text, .ended);
++        try expectEqualStrings(std.mem.trim(u8, value, " "), done.answer);
++        try expectEqualStrings(r.thought, done.reasoning);
++    }
++}
++
++test "recipient grammar: a structural_tag reply keeps its thought, its text and its call, whole and streamed" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const regions = ",\"response_format\":{\"type\":\"structural_tag\",\"structures\":[{\"begin\":\"<a>\",\"schema\":{\"type\":\"object\"},\"end\":\"</a>\"}]}";
++    const reply = " to=self<|message|>Hm.<|eom|><|start|>assistant to=user<|message|>Let me check.<|eom|><|start|>assistant to=get_weather" ++
++        "<|message|><atem:function_calls>\n<atem:invoke name=\"get_weather\">\n<atem:parameter name=\"city\">Oslo</atem:parameter>\n" ++
++        "</atem:invoke>\n</atem:function_calls><|eot|>";
++    for ([_]usize{ 0, 1, 7, 4096 }) |stride| { // 0: not streamed
++        const body = try std.mem.concat(a, u8, &.{ ask, regions, weather, if (stride > 0) ",\"stream\":true}" else "}" });
++        var got = try send(a, .{}, true, reply, if (stride > 0) stride else 4096, body);
++        defer got.shown.deinit();
++        const st = got.structure.?;
++        try std.testing.expect(st.kind == .structural_tag and st.holds == .reply and st.after == null);
++        try std.testing.expect(std.mem.startsWith(u8, st.text, tag ++ "{\"type\":\"triggered_tags\""));
++        try expectEqualStrings("Hm.", got.shown.reasoning.items);
++        try expectEqualStrings("Let me check.", got.shown.content.items);
++        try expectEqual(@as(usize, 1), got.shown.calls);
++        const args = (try json.parse(a, got.shown.arguments.items)).ok;
++        try expectEqualStrings("Oslo", args.strField("city").?);
++    }
++}
+diff --git a/zig/src/server/recipient_grammar_xgrammar_test.zig b/zig/src/server/recipient_grammar_xgrammar_test.zig
+new file mode 100644
+index 000000000..268062574
+--- /dev/null
++++ b/zig/src/server/recipient_grammar_xgrammar_test.zig
+@@ -0,0 +1,115 @@
++//! recipient_grammar through a real libtfgrammar (zig build test-grammar-tools), a character a token.
++const std = @import("std");
++const json = @import("json");
++const errors = @import("errors.zig");
++const grammar = @import("grammar.zig");
++const recipient_reply = @import("recipient_reply.zig");
++const wrapped = @import("recipient_grammar.zig").wrapped;
++const Lib = @import("tool_grammar_xgrammar_test.zig").Lib;
++
++const self = " to=self<|message|>";
++const user = " to=user<|message|>";
++const next = "<|eom|><|start|>assistant";
++
++fn compile(l: Lib, kind: grammar.Kind, text: []const u8) !*anyopaque {
++    var err: [512]u8 = @splat(0);
++    return l.f.compile(l.h, @backingInt(kind), text.ptr, text.len, &err, err.len) orelse {
++        std.debug.print("compile {s}: {s}\n", .{ text, std.mem.sliceTo(&err, 0) });
++        return error.Grammar;
++    };
++}
++
++const Case = struct { place: recipient_reply.Place = .header, thinking: bool = true, reply: []const u8, ok: bool };
++
++const cases = [_]Case{
++    .{ .ok = true, .reply = self ++ "Hm." ++ next ++ user ++ "{\"a\": \"<|eom|> <|start|>\"}" },
++    .{ .ok = true, .reply = self ++ "a < b, <|e <|eo <|message|>" ++ next ++ "<|message|>{}" },
++    .{ .ok = true, .reply = user ++ "{\"a\": 1}" },
++    .{ .ok = true, .reply = "<|message|>{}" },
++    .{ .ok = false, .reply = "{\"a\": 1}" },
++    .{ .ok = false, .reply = user ++ "Sure: {}" },
++    .{ .ok = false, .reply = user ++ "{}<|eom|>" },
++    .{ .ok = false, .reply = " to=commentary<|message|>{}" },
++    .{ .ok = false, .reply = " to=get_weather<|message|>{}" },
++    .{ .ok = false, .reply = self ++ "a<|start|>assistant" ++ user ++ "{}" },
++    .{ .ok = false, .reply = self ++ "a<|eot|>b" ++ next ++ user ++ "{}" },
++    .{ .ok = false, .reply = self ++ "a" ++ next ++ self ++ "b" ++ next ++ user ++ "{}" },
++    .{ .ok = false, .reply = self ++ "a" ++ next },
++    .{ .ok = true, .thinking = false, .reply = user ++ "{}" },
++    .{ .ok = false, .thinking = false, .reply = self ++ "a" ++ next ++ user ++ "{}" },
++    .{ .ok = true, .place = .thought, .reply = "So." ++ next ++ user ++ "{}" },
++    .{ .ok = true, .place = .thought, .thinking = false, .reply = next ++ "<|message|>{}" },
++    .{ .ok = false, .place = .thought, .reply = "{}" },
++};
++
++test "recipient grammar through xgrammar: one thought when thinking is on, the answer's header, then only the value" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const l = try Lib.open(a);
++    defer l.f.close(l.h);
++    var wrong: usize = 0;
++    for (cases) |c| {
++        const g = try compile(l, .structural_tag, (try wrapped(a, .{ .kind = .json }, c.place, c.thinking)).?);
++        defer l.f.free(g);
++        const got = try l.admits(g, c.reply);
++        if (got == c.ok) continue;
++        std.debug.print("{s} thinking {} {s}: want {}, got {}\n", .{ @tagName(c.place), c.thinking, c.reply, c.ok, got });
++        wrong += 1;
++    }
++    try std.testing.expectEqual(@as(usize, 0), wrong);
++}
++
++test "recipient grammar through xgrammar: the value's masks are the request's own grammar's, token for token" {
++    const requests = [_]struct { []const u8, []const []const u8 }{
++        .{ "{\"response_format\":{\"type\":\"json_object\"}}", &.{ "{}", "{" ++ @as([32]u8, @splat(' ')) ++ "}", "{\"a\": [1, -2.5e3, null, {\"b\": \"c\\n\\u00e9\"}]}" } },
++        .{ "{\"guided_json\":{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"s\":{\"enum\":[\"x/y\",\"z\"]}},\"required\":[\"n\"]}}", &.{ "{\"n\": 12}", "{ \"n\":0 ,\"s\": \"x/y\" }" } },
++        .{ "{\"guided_json\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"pattern\":\"^[a-c]{2,3}$\"},\"minItems\":1}}", &.{"[\"ab\", \"cab\"]"} },
++        .{ "{\"guided_regex\":\"(yes|no) [0-9]{2,4}\"}", &.{ "yes 12", "no 1234" } },
++        .{ "{\"guided_choice\":[\"a/b\",\"a \\\"q\\\"\",\"ab\"]}", &.{ "a/b", "a \"q\"", "ab" } },
++        .{ "{\"guided_grammar\":\"root ::= item (\\\",\\\" item)*\\nitem ::= [a-c]+\"}", &.{"ab,c,aaa"} },
++    };
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const l = try Lib.open(a);
++    defer l.f.close(l.h);
++    for (requests) |r| {
++        var cx: errors.Cx = .{ .a = a };
++        const s = (try grammar.spec(&cx, (try json.parse(a, r[0])).ok)).?;
++        const alone = try compile(l, s.kind, s.text);
++        defer l.f.free(alone);
++        const inside = try compile(l, .structural_tag, (try wrapped(a, s, .header, true)).?);
++        defer l.f.free(inside);
++        for (r[1]) |value| for ([_][]const u8{ user, self ++ "Hm." ++ next ++ user }) |before| {
++            const x = l.f.matcher(alone) orelse return error.Matcher;
++            defer l.f.matcher_free(x);
++            const y = l.f.matcher(inside) orelse return error.Matcher;
++            defer l.f.matcher_free(y);
++            for (0..before.len) |i| try std.testing.expect(try l.step(y, before[i..][0..1]));
++            for (0..value.len) |i| {
++                try std.testing.expectEqualSlices(u32, &try l.mask(x), &try l.mask(y));
++                try std.testing.expect(try l.step(x, value[i..][0..1]) and try l.step(y, value[i..][0..1]));
++            }
++            try std.testing.expectEqualSlices(u32, &try l.mask(x), &try l.mask(y));
++            try std.testing.expect((try l.mask(y))[0] & 1 != 0); // the value is whole: the reply may stop
++        };
++    }
++}
++
++test "recipient grammar through xgrammar: a structural_tag alone takes the model's messages, a call's included" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const l = try Lib.open(a);
++    defer l.f.close(l.h);
++    var cx: errors.Cx = .{ .a = a };
++    const s = (try grammar.spec(&cx, (try json.parse(a, "{\"response_format\":{\"type\":\"structural_tag\",\"structures\":[{\"begin\":\"<w>\",\"schema\":{\"type\":\"object\"},\"end\":\"</w>\"}]}}")).ok)).?;
++    const g = try compile(l, s.kind, s.text);
++    defer l.f.free(g);
++    const call = " to=get_weather<|message|><atem:function_calls></atem:function_calls>";
++    for ([_][]const u8{ self ++ "Hm." ++ next ++ call, user ++ "One moment." ++ next ++ call, user ++ "<w>{\"c\": 1}</w>" }) |reply| {
++        try std.testing.expect(try l.admits(g, reply));
++    }
++    try std.testing.expect(!try l.admits(g, user ++ "<w>c"));
++}
+diff --git a/zig/src/server/recipient_reply.zig b/zig/src/server/recipient_reply.zig
+index bcc589754..5e746caaa 100644
+--- a/zig/src/server/recipient_reply.zig
++++ b/zig/src/server/recipient_reply.zig
+@@ -1,5 +1,6 @@
+ //! Replies written as messages to recipients: `<|start|>assistant to=R<|message|>body<|eom|>`, the last one `<|eot|>`.
+ const std = @import("std");
++const api = @import("engine_api");
+ const json = @import("json");
+ const reply_text = @import("reply_text.zig");
+ const tool_specs = @import("tool_specs.zig");
+@@ -45,6 +46,15 @@ fn kindOf(header: []const u8) Kind {
+     return .call;
+ }
+ 
++/// What a prompt leaves its reply to write next: a header, the rest of a thought, or an open message's text.
++pub const Place = enum { header, thought, text };
++
++/// The place after `lead`, the prompt from its last `<|start|>` (`Reading.of`).
++pub fn placeAfter(lead: []const u8) Place {
++    const m = findTag(lead, 0, message) orelse return if (std.mem.eql(u8, lead, "assistant")) .header else .text;
++    return if (kindOf(lead[0..m]) == .reasoning) .thought else .text;
++}
++
+ /// The template's attribute escapes (`esc_attr`) undone.
+ fn unescape(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+     if (std.mem.indexOfScalar(u8, s, '&') == null) return s;
+@@ -158,6 +168,8 @@ pub const Reading = struct {
+     /// The prompt after its last `<|start|>` when no end follows it (`assistant`, or `assistant to=self<|message|>`).
+     lead: []const u8 = "",
+     tools: []const Value = &.{},
++    /// What the request's grammar holds: under one, an answer's text may spell any marker and never holds a call.
++    holds: @FieldType(api.Structure, "holds") = .reply,
+     /// What a streamed reply's text gave so far: each call reads only the bytes after the last (the reply grows).
+     st: State = .{},
+ 
+@@ -249,6 +261,7 @@ pub const Reading = struct {
+ 
+     /// (reasoning, answer) so far; a stream holds back open headers, calls and partial markers, so each split grows.
+     pub fn split(r: *Reading, a: Allocator, reply: []const u8, end: End) Allocator.Error!Split {
++        if (r.holds == .answer) return .{ .reasoning = "", .answer = reply_text.pyStrip(reply) };
+         if (!r.grew(reply)) try r.restart(a);
+         defer r.mark(reply);
+         if (r.plain(reply, end)) |p| return .{ .reasoning = "", .answer = p };
+@@ -265,6 +278,10 @@ pub const Reading = struct {
+                 st.at = m + message.len;
+             }
+             const o = &st.open.?;
++            if (r.holds == .messages and o.kind == .answer) { // its grammar ends the reply, no marker does
++                try grow(a, &st.answer, o, reply[o.b0..]);
++                break;
++            }
+             var b1 = reply.len;
+             var next = reply.len;
+             var closed = false;
+diff --git a/zig/src/server/recipient_reply_test.zig b/zig/src/server/recipient_reply_test.zig
+index 11b06620c..4be224a31 100644
+--- a/zig/src/server/recipient_reply_test.zig
++++ b/zig/src/server/recipient_reply_test.zig
+@@ -27,7 +27,7 @@ pub const Text = struct {
+     harmony: bool = false,
+     prompt: []const u8 = "prompt<|start|>assistant", // rendered after `effort=E;`, the effort the template heard
+ 
+-    fn text(t: *@This()) model_text.Text {
++    pub fn text(t: *@This()) model_text.Text {
+         return .{ .ctx = t, .vtable = &.{ .encode = encode, .decode = decode, .token_id = tokenId, .token_string = tokenString, .vocab_size = vocabSize, .eos_ids = eosIds, .render = render, .template_source = templateSource } };
+     }
+ 
+@@ -151,7 +151,7 @@ pub const Shown = struct {
+     reasoning_tokens: ?i64 = null, // usage.completion_tokens_details, from the reply or the stream's last chunk
+     completion_tokens: ?i64 = null,
+ 
+-    fn out(s: *Shown) openai.Out {
++    pub fn out(s: *Shown) openai.Out {
+         return .{ .ctx = s, .vt = &.{ .open = open, .event = event, .reply = reply } };
+     }
+ 
+diff --git a/zig/src/server/root.zig b/zig/src/server/root.zig
+index 32fa75cfa..df63d7a08 100644
+--- a/zig/src/server/root.zig
++++ b/zig/src/server/root.zig
+@@ -104,6 +104,7 @@ test {
+     _ = @import("reply_incremental_test.zig");
+     _ = @import("recipient_reply_test.zig");
+     _ = @import("recipient_cut_test.zig");
++    _ = @import("recipient_grammar_test.zig");
+     _ = @import("tool_parse.zig");
+     _ = @import("tool_protocol_security_test.zig");
+     _ = @import("tool_parse_bounds_test.zig");
+diff --git a/zig/src/server/server.zig b/zig/src/server/server.zig
+index af7c8bbf2..19bab2f5f 100644
+--- a/zig/src/server/server.zig
++++ b/zig/src/server/server.zig
+@@ -364,9 +364,8 @@ pub const Server = struct {
+         if (has_tools and required and !srv.info.capability(.structures)) return cx.fail(.request, "backend '{s}' cannot enforce tool_choice \"required\" or a named function: it has no token grammar support; send \"auto\" or \"none\"", .{srv.backendName()});
+     }
+ 
+-    /// The grammar a request asks for, or its refusal when the engine cannot enforce it.
++    /// The grammar a request asks for, or its refusal. `prompt_ids`: a chat's prompt, empty for a raw one.
+     pub fn checkFeatures(srv: *Server, cx: *Cx, f: Value, has_tools: bool, thinking: bool, prompt_ids: []const u32, tools: []const Value, request: *api.Request) errors.Refused!void {
+-        _ = prompt_ids;
+         errdefer srv.release(false, request.*); // a refused request frees what it compiled here
+         const required = if (f.get("tool_call_required")) |r| r.truthy() else false;
+         const one_call = if (f.get("tool_call_single")) |x| x.truthy() else false;
+@@ -381,7 +380,7 @@ pub const Server = struct {
+         if (try grammar.spec(cx, f)) |s| {
+             if (!srv.info.capability(.structures)) return cx.refuse("structured output (response_format and the guided_* fields) is not supported by this engine yet");
+             if (s.text.len > grammar.max_text) return cx.fail(.request, "{s}: the grammar is {d} bytes, more than the {d} KiB a grammar may be", .{ s.field, s.text.len, grammar.max_text / 1024 });
+-            const st = try srv.compiledStructure(cx, s.kind, s.text, s.field, thinking);
++            const st = try @import("recipient_grammar.zig").structure(srv, cx, f, s, prompt_ids, thinking);
+             if (request.structure) |tool| tool.free();
+             request.structure = st;
+         }
+diff --git a/zig/src/server/tool_grammar_xgrammar_test.zig b/zig/src/server/tool_grammar_xgrammar_test.zig
+index 3fc915a20..50ce675d4 100644
+--- a/zig/src/server/tool_grammar_xgrammar_test.zig
++++ b/zig/src/server/tool_grammar_xgrammar_test.zig
+@@ -74,7 +74,7 @@ pub const Lib = struct {
+         return l.mayStop(m);
+     }
+ 
+-    fn step(l: Lib, m: *anyopaque, token: []const u8) !bool {
++    pub fn step(l: Lib, m: *anyopaque, token: []const u8) !bool {
+         const id = for (vocab[1..], 1..) |v, t| {
+             if (std.mem.eql(u8, v, token)) break t;
+         } else return error.NotInVocab;
+@@ -86,9 +86,14 @@ pub const Lib = struct {
+     }
+ 
+     fn mayStop(l: Lib, m: *anyopaque) !bool {
++        return (try l.mask(m))[0] & 1 != 0;
++    }
++
++    /// The tokens the grammar allows next, a bit each.
++    pub fn mask(l: Lib, m: *anyopaque) ![words]u32 {
+         var bits: [words]u32 = @splat(0);
+         if (l.f.fill(m, @ptrCast(&bits), words) != 0) return error.Fill;
+-        return bits[0] & 1 != 0;
++        return bits;
+     }
+ };
+ 
+@@ -254,5 +259,6 @@ test "grammar compile through xgrammar: 8,000 optional properties are refused at
+ }
+ 
+ test {
++    _ = @import("recipient_grammar_xgrammar_test.zig");
+     _ = @import("structural_tag_xgrammar_test.zig");
+ }
+-- 
+2.56.1
+
