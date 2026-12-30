@@ -1,0 +1,916 @@
+From c2183767c46015926cb7205aeb7c43d1d18d9043 Mon Sep 17 00:00:00 2001
+From: Ruud Seydel <468526+ruuts@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:07:33 +0100
+Subject: [PATCH] muse_glimmer hip: grow-on-demand HostPool arena with
+ background prewarm and async copy_stream prompt cache
+
+Eliminate lazy hipHostMalloc stalls and synchronous DtoH serialization during HIP prompt-cache saves/restores without adding cold-boot latency or upfront 4 GiB RSS:
+- Replace single-slab startup pre-pinning with a multi-slab grow-on-demand HostPool (up to 16 slabs, clamped to [64 MiB, 4 GiB]) managed by per-slab best-fit coalescing free-lists whose span capacity is reserved on acquire so release() can never fail or silently drop spans.
+- Spawn Hip.prewarmSnapPoolAsync() on a background thread at the end of native.open() (after weights, vision, drafter, grow, and verify calibration complete) to pin only the initial 512 MiB slab (with halving backoff down to 64 MiB), so cold load matches main and idle RSS drops from 4 GiB to 512 MiB while the first NVMe restore still hits pre-pinned memory.
+- Grow additional slabs in doubling increments on demand in acquire() within the configured cache budget, falling back to standalone HostBuffer allocations if the budget is exhausted or pinning fails.
+- Overlap staged device-to-host snapshot transfers on a dedicated copy_stream synchronized with compute via hipEventRecord/hipStreamWaitEvent, tracking GPU stream ordering (stream_wait) separately from host buffer completion (host_pending) via snap.AsyncState.
+- Emit the final prompt token before enqueuing the end-of-prompt checkpoint so TTFT is not blocked by snapshot staging, and reuse HostPool in imageBlank for --prompt-cache-disk restores.
+---
+ zig/src/families/muse_glimmer/hip/engine.zig  |  34 +
+ zig/src/families/muse_glimmer/hip/lanes.zig   |  44 +-
+ zig/src/families/muse_glimmer/hip/native.zig  |   2 +
+ .../families/muse_glimmer/hip/resume_test.zig |   7 +-
+ zig/src/families/muse_glimmer/hip/snap.zig    | 610 ++++++++++++++++++
+ 5 files changed, 691 insertions(+), 6 deletions(-)
+
+diff --git a/zig/src/families/muse_glimmer/hip/engine.zig b/zig/src/families/muse_glimmer/hip/engine.zig
+index cbcb1aaa2..eabb14aed 100644
+--- a/zig/src/families/muse_glimmer/hip/engine.zig
++++ b/zig/src/families/muse_glimmer/hip/engine.zig
+@@ -7,6 +7,7 @@ const ops = @import("ops.zig");
+ const wts = @import("weights.zig");
+ pub const kv = @import("kv.zig");
+ const plan = @import("plan.zig");
++const snap = @import("snap.zig");
+ const Scratch = plan.Scratch;
+ const Round = plan.Round;
+ const Part = plan.Part;
+@@ -55,6 +56,10 @@ pub const Engine = struct {
+     driver: hip.Runtime,
+     ctx: hip.Context,
+     stream: hip.Stream,
++    copy_stream: hip.Stream,
++    snap_ready: hip.abi.Event = null,
++    snap_done: hip.abi.Event = null,
++    snap_state: snap.AsyncState = .{},
+     blas: hip.blas.Blas,
+     ops: ops.Ops,
+     w: wts.Weights,
+@@ -120,6 +125,9 @@ pub const Engine = struct {
+         errdefer e.graphs.deinit();
+         e.graphs_on = dev.policy.graphsOn();
+         e.calibrating = false;
++        e.snap_ready = null;
++        e.snap_done = null;
++        e.snap_state = .{};
+         e.driver = try hip.Runtime.open();
+         errdefer e.driver.close();
+         _ = try hip.Device.kernelCaps(&e.driver, dev.index);
+@@ -127,6 +135,12 @@ pub const Engine = struct {
+         errdefer e.ctx.deinit();
+         e.stream = try hip.Stream.init(&e.driver);
+         errdefer e.stream.deinit();
++        e.copy_stream = try hip.Stream.init(&e.driver);
++        errdefer e.copy_stream.deinit();
++        try check(&e.driver, e.driver.api.hipEventCreateWithFlags(&e.snap_ready, hip.abi.event_disable_timing));
++        errdefer _ = e.driver.api.hipEventDestroy(e.snap_ready);
++        try check(&e.driver, e.driver.api.hipEventCreateWithFlags(&e.snap_done, hip.abi.event_disable_timing));
++        errdefer _ = e.driver.api.hipEventDestroy(e.snap_done);
+         e.blas = try hip.blas.Blas.open(e.stream);
+         errdefer e.blas.close();
+         e.ops = try ops.Ops.load(&e.driver, dev.index);
+@@ -199,6 +213,7 @@ pub const Engine = struct {
+         e.budget = .{ .room = e.kv.plan.poolBytes() + (free -| reserve -| floor -| keep), .reserve = reserve + floor };
+         if (pages <= e.kv.plan.pages) return 0;
+         const had = e.kv.plan.pages;
++        e.syncSnapHost();
+         try e.stream.synchronize();
+         e.meta_used = .{ false, false };
+         try e.kv.grow(e.gpa, &e.driver, @intCast(pages));
+@@ -210,6 +225,7 @@ pub const Engine = struct {
+ 
+     pub fn deinit(e: *Engine) void {
+         e.ctx.makeCurrent() catch {};
++        e.syncSnapHost();
+         e.stream.synchronize() catch {};
+         if (e.graphs.rounds > 0) {
+             std.log.info("muse_glimmer HIP graphs: captured={d} replayed={d} rounds={d}", .{ e.graphs.captured, e.graphs.replayed, e.graphs.rounds });
+@@ -231,12 +247,29 @@ pub const Engine = struct {
+         e.w.deinit();
+         e.ops.unload();
+         e.blas.close();
++        if (e.snap_done != null) _ = e.driver.api.hipEventDestroy(e.snap_done);
++        if (e.snap_ready != null) _ = e.driver.api.hipEventDestroy(e.snap_ready);
++        e.copy_stream.deinit();
+         e.stream.deinit();
+         e.ctx.deinit();
+         e.driver.close();
+         e.gpa.destroy(e);
+     }
+ 
++    /// GPU-side wait so compute on `e.stream` never overwrites `scratch.h` while `copy_stream` is still reading it.
++    pub fn waitSnap(e: *Engine) !void {
++        if (!e.snap_state.needStreamWait()) return;
++        try check(&e.driver, e.driver.api.hipStreamWaitEvent(e.stream.handle, e.snap_done, 0));
++        e.snap_state.clearStreamWait();
++    }
++
++    /// Host-side wait so a pooled/freed snapshot buffer is never recycled before `copy_stream` finishes writing it.
++    pub fn syncSnapHost(e: *Engine) void {
++        if (!e.snap_state.needHostSync()) return;
++        _ = e.driver.api.hipEventSynchronize(e.snap_done);
++        e.snap_state.clearAll();
++    }
++
+     /// Streams the pages were planned for: one page table row each.
+     pub fn streams(e: *const Engine) usize {
+         return e.kv.plan.streams;
+@@ -730,6 +763,7 @@ pub const Engine = struct {
+         const rows = try e.validate(segments, prompt);
+         if (heads > rows or heads > round_rows) return error.Invalid;
+         if (prompt and segments.len > 1 and heads != 0 and heads != segments.len) return error.Invalid;
++        try e.waitSnap();
+         const do_argmax = !prompt and heads > 0 and argmax;
+         const use_wide = prompt and segments.len == 1 and !e.fitsRing(segments[0]);
+         try e.uploadMeta(segments, rows, prompt, use_wide);
+diff --git a/zig/src/families/muse_glimmer/hip/lanes.zig b/zig/src/families/muse_glimmer/hip/lanes.zig
+index b74838203..70ec578fd 100644
+--- a/zig/src/families/muse_glimmer/hip/lanes.zig
++++ b/zig/src/families/muse_glimmer/hip/lanes.zig
+@@ -57,6 +57,8 @@ pub const Hip = struct {
+     tower: ?*vision.Tower = null,
+     /// Kept prompt states (snap.zig); the host reads it only when the budget is above 0.
+     store: pc.Store,
++    /// Reusable pinned host buffers for zero-stall USB4 snapshot saves.
++    snap_pool: snap.HostPool = .{},
+     /// The drafter's tap rings, when --drafter loaded one.
+     taps: ?*mdraft.Taps = null,
+     /// Disk prompt-cache identity facts, set when `kept` offers the states.
+@@ -80,12 +82,19 @@ pub const Hip = struct {
+         return h;
+     }
+ 
++    /// Spawn a background prewarm of the initial 512 MiB pinned slab so startup latency stays flat.
++    pub fn prewarmSnapPoolAsync(h: *Hip) void {
++        if (h.e.cache_bytes > 0) h.snap_pool.prewarmAsync(&h.e.ctx, h.e.cache_bytes);
++    }
++
+     pub fn deinit(h: *Hip) void {
++        h.e.syncSnapHost();
+         var it = h.streams.map.valueIterator();
+         while (it.next()) |lane| h.release(lane.*);
+         const rows = h.store.disk;
+         h.store.deinit();
+         if (rows) |r| r.deinit();
++        h.snap_pool.deinit(h.gpa);
+         h.streams.deinit();
+         h.tp.deinit();
+         h.gpa.free(h.taken);
+@@ -170,6 +179,11 @@ pub const Hip = struct {
+             h.e.kv.wide_slot = null;
+             h.e.kv.wide_dirty = false;
+         }
++        h.e.waitSnap() catch |err| {
++            s.reuse_failed = true;
++            s.reuse_error = err;
++            return 0;
++        };
+         const stage = if (h.e.sized) h.e.scratch.h else 0;
+         const stage_bytes: usize = if (h.e.sized and h.e.scratch.logits > h.e.scratch.h) @intCast(h.e.scratch.logits - h.e.scratch.h) else 0;
+         snap.restoreStaged(&h.e.ops, stage, stage_bytes, h.e.stream, &h.e.kv, slot, h.tapRing(slot), k) catch |err| {
+@@ -275,10 +289,10 @@ pub const Hip = struct {
+         const logits = (try h.e.forward(&.{h.segment(lane, prompt, at, prompt.len, &spans)}, true, 1)).?;
+         lane.len = prompt.len;
+         h.clearImages(lane);
+-        if (std.mem.indexOfScalar(u32, lane.stream.reuse.marks, @intCast(prompt.len)) != null) try h.keepCut(lane, prompt, prompt.len);
+         var token: [1]u32 = undefined;
+         h.e.arena.reset();
+         try h.e.drawer.draw(h.e.drawOps(), h.e.stream, .{ .ptr = logits, .kind = .bf16 }, &.{request}, &token, false);
++        if (std.mem.indexOfScalar(u32, lane.stream.reuse.marks, @intCast(prompt.len)) != null) try h.keepCut(lane, prompt, prompt.len);
+         return token[0];
+     }
+ 
+@@ -374,10 +388,28 @@ pub const Hip = struct {
+         const h = of(ptr);
+         const lane = try h.streams.get(@ptrCast(@alignCast(owner orelse return error.UnknownStream)));
+         if (lane.len != at) return error.NotAtMark;
++        try h.e.waitSnap();
+         if (h.e.kv.wide_dirty and h.e.kv.wide_slot == lane.slot) try h.e.kv.flushWide(h.e.stream);
+         const stage = if (h.e.sized) h.e.scratch.h else 0;
+         const stage_bytes: usize = if (h.e.sized and h.e.scratch.logits > h.e.scratch.h) @intCast(h.e.scratch.logits - h.e.scratch.h) else 0;
+-        return @ptrCast(try snap.saveStaged(h.gpa, &h.e.driver, &h.e.ops, stage, stage_bytes, h.e.stream, &h.e.kv, lane.slot, h.tapRing(lane.slot), at));
++        const saved = try snap.saveStagedAsync(
++            h.gpa,
++            &h.e.driver,
++            &h.e.ops,
++            stage,
++            stage_bytes,
++            h.e.stream,
++            h.e.copy_stream,
++            h.e.snap_ready,
++            h.e.snap_done,
++            &h.snap_pool,
++            &h.e.kv,
++            lane.slot,
++            h.tapRing(lane.slot),
++            at,
++            &h.e.snap_state,
++        );
++        return @ptrCast(saved);
+     }
+ 
+     fn snapRestore(_: *anyopaque, _: ?*anyopaque, _: pc.Saved) !void {
+@@ -386,10 +418,11 @@ pub const Hip = struct {
+ 
+     fn snapDrop(ptr: *anyopaque, saved: pc.Saved) void {
+         const h = of(ptr);
+-        // a save or restore of it may still be on the stream
++        // a save or restore of it may still be on compute or copy stream
+         glue.bind(&h.e.ctx);
++        h.e.syncSnapHost();
+         h.e.stream.synchronize() catch {};
+-        snap.drop(h.gpa, @ptrCast(@alignCast(saved)));
++        snap.dropPooled(h.gpa, &h.snap_pool, @ptrCast(@alignCast(saved)));
+     }
+ 
+     const snapshots: pc.Snapshots.VTable = .{ .bytes = snapBytes, .save = snapSave, .restore = snapRestore, .drop = snapDrop, .rows = &image };
+@@ -404,6 +437,7 @@ pub const Hip = struct {
+     fn imageCopy(ptr: *anyopaque, saved: pc.Saved, ranges: []const pc.rows.image.Range, host: []u8, out: bool) !void {
+         const h = of(ptr);
+         glue.bind(&h.e.ctx);
++        h.e.syncSnapHost();
+         try disk.copy(h.e.stream, @ptrCast(@alignCast(saved)), ranges, host, out);
+     }
+ 
+@@ -418,7 +452,7 @@ pub const Hip = struct {
+     fn imageBlank(ptr: *anyopaque, at: u32) anyerror!pc.Saved {
+         const h = of(ptr);
+         glue.bind(&h.e.ctx);
+-        return @ptrCast(try snap.blank(h.gpa, &h.e.driver, at, h.tapRow()));
++        return @ptrCast(try snap.blankPooled(h.gpa, &h.e.driver, &h.snap_pool, at, h.tapRow()));
+     }
+ 
+     /// The disk tier's view of the cache (--prompt-cache-disk).
+diff --git a/zig/src/families/muse_glimmer/hip/native.zig b/zig/src/families/muse_glimmer/hip/native.zig
+index 21ca72175..aac98506a 100644
+--- a/zig/src/families/muse_glimmer/hip/native.zig
++++ b/zig/src/families/muse_glimmer/hip/native.zig
+@@ -146,6 +146,8 @@ pub fn open(a: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, dev: hip.D
+     }
+     const offered: ?api.Vision = if (own.tower != null) visionOf(&own.offer, o.vision.?) else null;
+     const drafter = if (d) |x| x.drafter() else null;
++    // Pin the initial 512 MiB prompt-cache slab on a background thread right as open() returns so cold boot matches main.
++    h.prewarmSnapPoolAsync();
+     return .{ .backend = h.backend(), .facts = facts, .ctx = own, .deinit = release, .streams = e.streams(), .startup = startup, .offer = .{
+         .vision = offered,
+         .cache = if (e.cache_bytes > 0) &h.store else null,
+diff --git a/zig/src/families/muse_glimmer/hip/resume_test.zig b/zig/src/families/muse_glimmer/hip/resume_test.zig
+index b89077b75..931db0ad4 100644
+--- a/zig/src/families/muse_glimmer/hip/resume_test.zig
++++ b/zig/src/families/muse_glimmer/hip/resume_test.zig
+@@ -67,12 +67,17 @@ test "muse_glimmer hip resume: a drafted resume re-runs no restored row and gets
+     const plan = kv.Plan.of(16384, 4096, eng.round_rows, 2, 512);
+     const e = try a.create(eng.Engine);
+     defer a.destroy(e);
++    e.sized = false;
+     e.driver = r;
+     e.ctx = .{ .r = &e.driver, .device = 0, .handle = null };
+     e.stream = .{ .r = &e.driver, .handle = null };
++    e.copy_stream = e.stream;
++    e.snap_ready = null;
++    e.snap_done = null;
++    e.snap_state = .{};
+     e.chunk = 4096;
+     e.window = 16384;
+-    e.cache_bytes = 8 << 30;
++    e.cache_bytes = 0;
+     e.cache_slots = 0;
+     e.kv = .{ .plan = plan, .pools = undefined, .tables = .{ .r = &e.driver, .ptr = @ptrFromInt(1 << 40), .len = plan.tableWords() * 4 }, .owned = try a.alloc(u32, plan.tableWords()), .book = try @import("core").kv_pool.Pool.init(a, plan.pages, kv.fullPageBytes()), .leases = try a.alloc(@import("core").kv_pool.Lease, 2) };
+     defer {
+diff --git a/zig/src/families/muse_glimmer/hip/snap.zig b/zig/src/families/muse_glimmer/hip/snap.zig
+index cb27abaf1..bbf6d6bd2 100644
+--- a/zig/src/families/muse_glimmer/hip/snap.zig
++++ b/zig/src/families/muse_glimmer/hip/snap.zig
+@@ -66,6 +66,9 @@ pub const Saved = struct {
+     at: u32,
+     len: usize,
+     buf: hip.HostBuffer,
++    arena_slab: ?u8 = null,
++    arena_off: ?usize = null,
++    arena_cap: usize = 0,
+ };
+ 
+ /// Where a copy goes: out of the pools into a state (`save`), or back (`restore`).
+@@ -148,6 +151,343 @@ pub fn save(gpa: std.mem.Allocator, r: *const hip.Runtime, stream: hip.Stream, k
+     return saved;
+ }
+ 
++/// Tracks async snapshot completion separately for GPU stream ordering (`stream_wait`)
++/// and host buffer lifetime (`host_pending`), because `hipStreamWaitEvent` orders the
++/// compute stream on the GPU without guaranteeing host-side completion.
++pub const AsyncState = struct {
++    stream_wait: bool = false,
++    host_pending: bool = false,
++
++    pub fn markInflight(s: *AsyncState) void {
++        s.stream_wait = true;
++        s.host_pending = true;
++    }
++
++    pub fn needStreamWait(s: *const AsyncState) bool {
++        return s.stream_wait;
++    }
++
++    pub fn clearStreamWait(s: *AsyncState) void {
++        s.stream_wait = false;
++    }
++
++    pub fn needHostSync(s: *const AsyncState) bool {
++        return s.host_pending;
++    }
++
++    pub fn clearAll(s: *AsyncState) void {
++        s.stream_wait = false;
++        s.host_pending = false;
++    }
++};
++
++/// Grow-on-demand pre-pinned host arena with coalescing free-lists per slab.
++/// Starts with one small initial slab (512 MiB, pinned asynchronously off the cold-boot path)
++/// and grows in doubling slabs on demand up to `min(budget_bytes, max_arena_bytes)` so small
++/// hosts do not pay 4 GiB of RSS upfront while restores and saves avoid hipHostMalloc stalls.
++pub const HostPool = struct {
++    pub const min_slab_bytes: usize = 64 << 20;
++    pub const initial_slab_bytes: usize = 512 << 20;
++    pub const max_arena_bytes: usize = @as(usize, 4) << 30;
++    pub const max_slabs: usize = 16;
++    const align_bytes: usize = 4096;
++    const FreeSpan = struct { off: usize, len: usize };
++    const prewarm_idle: u8 = 0;
++    const prewarm_starting: u8 = 1;
++    const prewarm_running: u8 = 2;
++    const prewarm_joining: u8 = 3;
++    const prewarm_done: u8 = 4;
++
++    const Slab = struct {
++        backing: hip.HostBuffer,
++        free_spans: std.ArrayListUnmanaged(FreeSpan) = .empty,
++        leased: usize = 0,
++    };
++
++    slabs: [max_slabs]?Slab = @splat(null),
++    slab_count: usize = 0,
++    budget_bytes: usize = 0,
++    pinned_bytes: usize = 0,
++    next_slab_bytes: usize = initial_slab_bytes,
++    lock: std.atomic.Mutex = .unlocked,
++    prewarm_state: std.atomic.Value(u8) = .init(prewarm_idle),
++    prewarm_thread: ?std.Thread = null,
++    prewarm_buf: ?hip.HostBuffer = null,
++    prewarm_ctx: ?*const hip.Context = null,
++
++    fn acquireLock(p: *HostPool) void {
++        while (!p.lock.tryLock()) std.Thread.yield() catch {};
++    }
++
++    pub fn deinit(p: *HostPool, gpa: std.mem.Allocator) void {
++        p.joinPrewarm(gpa);
++        p.acquireLock();
++        defer p.lock.unlock();
++        if (p.prewarm_buf) |*b| {
++            b.free();
++            p.prewarm_buf = null;
++        }
++        for (&p.slabs) |*slot| {
++            if (slot.*) |*s| {
++                s.backing.free();
++                s.free_spans.deinit(gpa);
++                slot.* = null;
++            }
++        }
++        p.slab_count = 0;
++        p.pinned_bytes = 0;
++        p.budget_bytes = 0;
++        p.next_slab_bytes = initial_slab_bytes;
++        p.prewarm_state.store(prewarm_idle, .release);
++    }
++
++    /// Spawn a background thread to pin the initial 512 MiB slab after startup so cold boot
++    /// pays zero hipHostMalloc latency while the first restore/save still hits pinned RAM.
++    pub fn prewarmAsync(p: *HostPool, ctx: *const hip.Context, budget_bytes: usize) void {
++        const cap = @min(budget_bytes, max_arena_bytes);
++        p.acquireLock();
++        p.budget_bytes = cap;
++        if (cap < min_slab_bytes or p.slab_count > 0 or p.prewarm_state.load(.acquire) != prewarm_idle) {
++            p.lock.unlock();
++            return;
++        }
++        p.prewarm_ctx = ctx;
++        p.prewarm_state.store(prewarm_starting, .release);
++        p.lock.unlock();
++
++        const thr = std.Thread.spawn(.{}, prewarmWorker, .{p}) catch {
++            // Fall back cleanly to lazy slab growth on first acquire().
++            p.prewarm_state.store(prewarm_done, .release);
++            return;
++        };
++        p.acquireLock();
++        p.prewarm_thread = thr;
++        p.prewarm_state.store(prewarm_running, .release);
++        p.lock.unlock();
++    }
++
++    fn prewarmWorker(p: *HostPool) void {
++        const ctx = p.prewarm_ctx orelse return;
++        ctx.makeCurrent() catch return;
++        const target = @min(p.budget_bytes, initial_slab_bytes);
++        p.prewarm_buf = allocSlabWithBackoff(target, min_slab_bytes, ctx.r, hipHostAlloc);
++    }
++
++    /// Synchronously pin the initial slab using a custom allocator (for unit tests and direct prewarm).
++    pub fn prewarmWith(
++        p: *HostPool,
++        gpa: std.mem.Allocator,
++        budget_bytes: usize,
++        ctx: anytype,
++        alloc_fn: *const fn (@TypeOf(ctx), usize) anyerror!hip.HostBuffer,
++    ) void {
++        const cap = @min(budget_bytes, max_arena_bytes);
++        p.budget_bytes = cap;
++        if (cap < min_slab_bytes or p.slab_count > 0) return;
++        const target = @min(cap, initial_slab_bytes);
++        if (allocSlabWithBackoff(target, min_slab_bytes, ctx, alloc_fn)) |buf| {
++            p.acquireLock();
++            defer p.lock.unlock();
++            if (!p.attachSlabLocked(gpa, buf)) {
++                var b = buf;
++                b.free();
++            }
++        }
++    }
++
++    fn joinPrewarm(p: *HostPool, gpa: std.mem.Allocator) void {
++        while (true) {
++            const st = p.prewarm_state.load(.acquire);
++            if (st == prewarm_idle or st == prewarm_done) return;
++            if (st == prewarm_starting or st == prewarm_joining) {
++                std.Thread.yield() catch {};
++                continue;
++            }
++            if (p.prewarm_state.cmpxchgWeak(prewarm_running, prewarm_joining, .acq_rel, .acquire) == null) {
++                p.acquireLock();
++                const thr = p.prewarm_thread;
++                p.prewarm_thread = null;
++                p.lock.unlock();
++                if (thr) |t| t.join();
++                p.acquireLock();
++                if (p.prewarm_buf) |buf| {
++                    p.prewarm_buf = null;
++                    if (!p.attachSlabLocked(gpa, buf)) {
++                        var b = buf;
++                        b.free();
++                    }
++                }
++                p.lock.unlock();
++                p.prewarm_state.store(prewarm_done, .release);
++                return;
++            }
++        }
++    }
++
++    fn hipHostAlloc(r: *const hip.Runtime, bytes_n: usize) anyerror!hip.HostBuffer {
++        return hip.HostBuffer.alloc(r, bytes_n);
++    }
++
++    fn allocSlabWithBackoff(
++        target_bytes: usize,
++        floor_bytes: usize,
++        ctx: anytype,
++        alloc_fn: *const fn (@TypeOf(ctx), usize) anyerror!hip.HostBuffer,
++    ) ?hip.HostBuffer {
++        if (target_bytes < floor_bytes) return null;
++        var try_bytes = target_bytes;
++        while (try_bytes >= floor_bytes) {
++            if (alloc_fn(ctx, try_bytes)) |buf| return buf else |_| {}
++            if (try_bytes == floor_bytes) break;
++            try_bytes = @max(try_bytes / 2, floor_bytes);
++        }
++        return null;
++    }
++
++    fn attachSlabLocked(p: *HostPool, gpa: std.mem.Allocator, buf: hip.HostBuffer) bool {
++        if (p.slab_count >= max_slabs) return false;
++        var spans: std.ArrayListUnmanaged(FreeSpan) = .empty;
++        spans.ensureTotalCapacity(gpa, 1) catch return false;
++        spans.appendAssumeCapacity(.{ .off = 0, .len = buf.bytes.len });
++        p.slabs[p.slab_count] = .{ .backing = buf, .free_spans = spans, .leased = 0 };
++        p.slab_count += 1;
++        p.pinned_bytes += buf.bytes.len;
++        p.next_slab_bytes = @min(max_arena_bytes, @max(p.next_slab_bytes, buf.bytes.len * 2));
++        return true;
++    }
++
++    pub const Lease = struct { buf: hip.HostBuffer, slab: ?u8, off: ?usize, cap: usize };
++
++    fn tryAcquireLocked(p: *HostPool, gpa: std.mem.Allocator, want: usize) !?Lease {
++        var best_slab: ?usize = null;
++        var best_idx: usize = 0;
++        var best_len: usize = std.math.maxInt(usize);
++        for (p.slabs[0..p.slab_count], 0..) |maybe_slab, si| {
++            const s = &(maybe_slab orelse continue);
++            for (s.free_spans.items, 0..) |sp, i| {
++                if (sp.len >= want and sp.len < best_len) {
++                    best_slab = si;
++                    best_idx = i;
++                    best_len = sp.len;
++                }
++            }
++        }
++        const si = best_slab orelse return null;
++        const s = &(p.slabs[si].?);
++        // Keep capacity >= free_spans.len + leased + 1 so `release` can never fail or drop a span.
++        try s.free_spans.ensureTotalCapacity(gpa, s.free_spans.items.len + s.leased + 1);
++        const sp = s.free_spans.items[best_idx];
++        const off = sp.off;
++        if (sp.len == want) {
++            _ = s.free_spans.orderedRemove(best_idx);
++        } else {
++            s.free_spans.items[best_idx] = .{ .off = off + want, .len = sp.len - want };
++        }
++        s.leased += 1;
++        return .{ .buf = .{ .r = s.backing.r, .bytes = s.backing.bytes[off .. off + want] }, .slab = @intCast(si), .off = off, .cap = want };
++    }
++
++    pub fn acquire(p: *HostPool, gpa: std.mem.Allocator, r: *const hip.Runtime, need: usize) !Lease {
++        return p.acquireWith(gpa, need, r, hipHostAlloc);
++    }
++
++    pub fn acquireWith(
++        p: *HostPool,
++        gpa: std.mem.Allocator,
++        need: usize,
++        ctx: anytype,
++        alloc_fn: *const fn (@TypeOf(ctx), usize) anyerror!hip.HostBuffer,
++    ) !Lease {
++        p.joinPrewarm(gpa);
++        const want = std.mem.alignForward(usize, @max(need, 256), align_bytes);
++
++        p.acquireLock();
++        if (p.tryAcquireLocked(gpa, want) catch |err| {
++            p.lock.unlock();
++            return err;
++        }) |lease| {
++            p.lock.unlock();
++            return lease;
++        }
++        // Check if we can grow a new slab within the pinned budget (without holding the spinlock during hipHostMalloc).
++        const remaining = p.budget_bytes -| p.pinned_bytes;
++        const floor = @max(want, min_slab_bytes);
++        const grow_target: usize = if (p.slab_count < max_slabs and remaining >= floor) blk: {
++            const aligned_want = std.mem.alignForward(usize, floor, min_slab_bytes);
++            break :blk @min(remaining, @max(aligned_want, p.next_slab_bytes));
++        } else 0;
++        p.lock.unlock();
++
++        if (grow_target >= floor) {
++            if (allocSlabWithBackoff(grow_target, floor, ctx, alloc_fn)) |buf| {
++                p.acquireLock();
++                const fits_budget = p.slab_count < max_slabs and p.pinned_bytes + buf.bytes.len <= p.budget_bytes;
++                const attached = fits_budget and p.attachSlabLocked(gpa, buf);
++                if (!attached) {
++                    p.lock.unlock();
++                    var b = buf;
++                    b.free();
++                } else {
++                    const lease_opt = p.tryAcquireLocked(gpa, want) catch |err| {
++                        p.lock.unlock();
++                        return err;
++                    };
++                    p.lock.unlock();
++                    if (lease_opt) |lease| return lease;
++                }
++            }
++        }
++        const standalone = try alloc_fn(ctx, @max(need, 256));
++        return .{ .buf = standalone, .slab = null, .off = null, .cap = 0 };
++    }
++
++    pub fn release(p: *HostPool, saved: *Saved) void {
++        const si = saved.arena_slab orelse {
++            saved.buf.free();
++            return;
++        };
++        const off = saved.arena_off orelse {
++            saved.buf.free();
++            return;
++        };
++        const len = saved.arena_cap;
++        if (len == 0 or si >= max_slabs) return;
++        p.acquireLock();
++        defer p.lock.unlock();
++        const s = &(p.slabs[si] orelse return);
++        s.leased -= 1;
++        // Insert sorted by offset and coalesce adjacent spans; capacity was reserved in `acquire`.
++        var pos: usize = 0;
++        while (pos < s.free_spans.items.len and s.free_spans.items[pos].off < off) : (pos += 1) {}
++        const merge_prev = pos > 0 and s.free_spans.items[pos - 1].off + s.free_spans.items[pos - 1].len == off;
++        const merge_next = pos < s.free_spans.items.len and off + len == s.free_spans.items[pos].off;
++        if (merge_prev and merge_next) {
++            s.free_spans.items[pos - 1].len += len + s.free_spans.items[pos].len;
++            _ = s.free_spans.orderedRemove(pos);
++        } else if (merge_prev) {
++            s.free_spans.items[pos - 1].len += len;
++        } else if (merge_next) {
++            s.free_spans.items[pos].off = off;
++            s.free_spans.items[pos].len += len;
++        } else {
++            s.free_spans.insertAssumeCapacity(pos, .{ .off = off, .len = len });
++        }
++    }
++};
++
++/// An empty state at `at`, sub-allocated from the pre-pinned host arena when available.
++pub fn blankPooled(gpa: std.mem.Allocator, r: *const hip.Runtime, pool: *HostPool, at: u32, tap_row: usize) !*Saved {
++    const len: usize = @intCast(bytes(at, tap_row));
++    const lease = try pool.acquire(gpa, r, len);
++    errdefer {
++        var tmp: Saved = .{ .at = at, .len = len, .buf = lease.buf, .arena_slab = lease.slab, .arena_off = lease.off, .arena_cap = lease.cap };
++        pool.release(&tmp);
++    }
++    const saved = try gpa.create(Saved);
++    saved.* = .{ .at = at, .len = len, .buf = lease.buf, .arena_slab = lease.slab, .arena_off = lease.off, .arena_cap = lease.cap };
++    return saved;
++}
++
+ /// An empty state at `at`, for the disk tier to fill before it restores.
+ pub fn blank(gpa: std.mem.Allocator, r: *const hip.Runtime, at: u32, tap_row: usize) !*Saved {
+     const len: usize = @intCast(bytes(at, tap_row));
+@@ -298,6 +638,113 @@ pub fn saveStaged(gpa: std.mem.Allocator, r: *const hip.Runtime, ops: *const mg_
+     return saved;
+ }
+ 
++/// Async staged save: gathers KV on `compute_stream`, then runs USB4 D2H copies on `copy_stream` overlapped with TTFT/drafting.
++pub fn saveStagedAsync(
++    gpa: std.mem.Allocator,
++    r: *const hip.Runtime,
++    ops: *const mg_ops.Ops,
++    stage: u64,
++    stage_bytes: usize,
++    compute_stream: hip.Stream,
++    copy_stream: hip.Stream,
++    ready_ev: hip.abi.Event,
++    done_ev: hip.abi.Event,
++    pool: *HostPool,
++    k: *const kv.Kv,
++    slot: usize,
++    ring: TapRing,
++    at: u32,
++    state: *AsyncState,
++) !*Saved {
++    const kv_len: usize = @intCast(bytes(at, 0));
++    if (stage == 0 or stage_bytes == 0 or kv_len == 0 or kv_len > stage_bytes or kv_len > std.math.maxInt(u32)) {
++        const saved = try blankPooled(gpa, r, pool, at, ring.row);
++        errdefer {
++            compute_stream.synchronize() catch {};
++            dropPooled(gpa, pool, saved);
++        }
++        var ctx: StagedCtx = .{
++            .ops = ops,
++            .stage = stage,
++            .stage_bytes = stage_bytes,
++            .bulk_kv = false,
++            .kv_len = kv_len,
++            .buf = saved.buf,
++            .way = .save,
++            .stream = compute_stream,
++            .pools = k,
++        };
++        try each(k, slot, ring, at, &ctx, StagedCtx.visit);
++        try ctx.flush();
++        return saved;
++    }
++    const saved = try blankPooled(gpa, r, pool, at, ring.row);
++    errdefer {
++        copy_stream.synchronize() catch {};
++        compute_stream.synchronize() catch {};
++        dropPooled(gpa, pool, saved);
++    }
++    // 1) Gather all KV pages into contiguous `stage` on compute_stream (tap copies wait until copy_stream).
++    const GatherOnly = struct {
++        ops: *const mg_ops.Ops,
++        stage: u64,
++        kv_len: usize,
++        stream: hip.Stream,
++        pools: *const kv.Kv,
++        batch: mg_ops.SnapCopyBatch = .{},
++
++        fn flush(g: *@This()) !void {
++            if (g.batch.count == 0) return;
++            g.batch.way = 1;
++            try g.ops.snapCopy(g.stream, g.stage, g.batch);
++            g.batch.count = 0;
++        }
++
++        fn visit(g: *@This(), cp: Copy) anyerror!void {
++            switch (cp.dev) {
++                .pool => |x| {
++                    if (cp.off + cp.len > g.kv_len) return error.PastSaved;
++                    if (g.batch.count == mg_ops.snap_copy_max) try g.flush();
++                    const idx: usize = @intCast(g.batch.count);
++                    g.batch.items[idx] = .{ .dev = g.pools.pools[x.layer].base() + x.at, .off = @intCast(cp.off), .len = @intCast(cp.len) };
++                    g.batch.count += 1;
++                },
++                .tap => {},
++            }
++        }
++    };
++    var gctx: GatherOnly = .{ .ops = ops, .stage = stage, .kv_len = kv_len, .stream = compute_stream, .pools = k };
++    try each(k, slot, ring, at, &gctx, GatherOnly.visit);
++    try gctx.flush();
++
++    // 2) Hand off USB4 D2H (bulk KV from `stage` + tap ring slices) to `copy_stream`.
++    try hip.runtime.check(r.api.hipEventRecord(ready_ev, compute_stream.handle));
++    try hip.runtime.check(r.api.hipStreamWaitEvent(copy_stream.handle, ready_ev, 0));
++    try hip.runtime.check(r.api.hipMemcpyDtoHAsync(saved.buf.bytes.ptr, @ptrFromInt(stage), kv_len, copy_stream.handle));
++    if (ring.row != 0) {
++        var off: usize = kv_len;
++        var p = at - taps(at);
++        while (p < at) {
++            const from = p % ring.rows;
++            const n = @min(at - p, ring.rows - from);
++            const len = n * ring.row;
++            if (off + len > saved.buf.bytes.len) return error.PastSaved;
++            try hip.runtime.check(r.api.hipMemcpyDtoHAsync(saved.buf.bytes[off..].ptr, @ptrFromInt(ring.base + from * ring.row), len, copy_stream.handle));
++            off += len;
++            p += n;
++        }
++    }
++    try hip.runtime.check(r.api.hipEventRecord(done_ev, copy_stream.handle));
++    state.markInflight();
++    return saved;
++}
++
++/// The state freed, returning its slice to the pre-pinned `pool` arena or freeing standalone storage.
++pub fn dropPooled(gpa: std.mem.Allocator, pool: *HostPool, saved: *Saved) void {
++    pool.release(saved);
++    gpa.destroy(saved);
++}
++
+ /// The state freed; copies into or out of it on any stream have finished.
+ pub fn drop(gpa: std.mem.Allocator, saved: *Saved) void {
+     saved.buf.free();
+@@ -399,3 +846,166 @@ test "muse_glimmer hip snap: host copies compile for the device" {
+     _ = &restore;
+     _ = &blank;
+ }
++
++test "muse_glimmer hip snap: HostPool sub-allocates aligned slices and coalesces freed spans" {
++    const gpa = testing.allocator;
++    var backing_mem: [64 * 1024]u8 align(4096) = undefined;
++    var pool: HostPool = .{};
++    defer {
++        for (&pool.slabs) |*slot| {
++            if (slot.*) |*s| {
++                s.free_spans.deinit(gpa);
++                slot.* = null;
++            }
++        }
++    }
++    try testing.expect(pool.attachSlabLocked(gpa, .{ .r = undefined, .bytes = &backing_mem }));
++
++    const a = try pool.acquire(gpa, undefined, 5000);
++    const b = try pool.acquire(gpa, undefined, 9000);
++    const c_lease = try pool.acquire(gpa, undefined, 4096);
++    try testing.expectEqual(@as(?u8, 0), a.slab);
++    try testing.expectEqual(@as(?usize, 0), a.off);
++    try testing.expectEqual(@as(usize, 8192), a.cap);
++    try testing.expectEqual(@as(?usize, 8192), b.off);
++    try testing.expectEqual(@as(usize, 12288), b.cap);
++    try testing.expectEqual(@as(?usize, 20480), c_lease.off);
++
++    var sa: Saved = .{ .at = 1, .len = 5000, .buf = a.buf, .arena_slab = a.slab, .arena_off = a.off, .arena_cap = a.cap };
++    var sb: Saved = .{ .at = 2, .len = 9000, .buf = b.buf, .arena_slab = b.slab, .arena_off = b.off, .arena_cap = b.cap };
++    var sc: Saved = .{ .at = 3, .len = 4096, .buf = c_lease.buf, .arena_slab = c_lease.slab, .arena_off = c_lease.off, .arena_cap = c_lease.cap };
++    pool.release(&sa);
++    pool.release(&sc);
++    pool.release(&sb);
++    const s0 = &pool.slabs[0].?;
++    try testing.expectEqual(@as(usize, 1), s0.free_spans.items.len);
++    try testing.expectEqual(@as(usize, 0), s0.free_spans.items[0].off);
++    try testing.expectEqual(backing_mem.len, s0.free_spans.items[0].len);
++    try testing.expectEqual(@as(usize, 0), s0.leased);
++}
++
++test "muse_glimmer hip snap: HostPool starts at 512 MiB and grows on demand within budget" {
++    const gpa = testing.allocator;
++    const Mock = struct {
++        fail_above: usize,
++        tried: [16]usize = undefined,
++        tried_len: usize = 0,
++        dummy: [4096]u8 align(4096) = undefined,
++
++        fn alloc(m: *@This(), n: usize) anyerror!hip.HostBuffer {
++            m.tried[m.tried_len] = n;
++            m.tried_len += 1;
++            if (n > m.fail_above) return error.OutOfMemory;
++            // Fake slice length reports the requested size; never dereferenced in this unit test.
++            return .{ .r = undefined, .bytes = m.dummy[0..1].ptr[0..n] };
++        }
++    };
++
++    // Below 64 MiB: skipped.
++    {
++        var mock: Mock = .{ .fail_above = HostPool.max_arena_bytes };
++        var pool: HostPool = .{};
++        defer {
++            for (&pool.slabs) |*slot| if (slot.*) |*s| s.free_spans.deinit(gpa);
++        }
++        pool.prewarmWith(gpa, (64 << 20) - 1, &mock, Mock.alloc);
++        try testing.expectEqual(@as(usize, 0), mock.tried_len);
++        try testing.expectEqual(@as(usize, 0), pool.slab_count);
++    }
++
++    // 4 GiB budget: initial prewarm pins only 512 MiB, then grows +1 GiB on demand when slab 0 fills.
++    {
++        var mock: Mock = .{ .fail_above = HostPool.max_arena_bytes };
++        var pool: HostPool = .{};
++        defer {
++            for (&pool.slabs) |*slot| if (slot.*) |*s| s.free_spans.deinit(gpa);
++        }
++        pool.prewarmWith(gpa, 4 << 30, &mock, Mock.alloc);
++        try testing.expectEqualSlices(usize, &.{512 << 20}, mock.tried[0..mock.tried_len]);
++        try testing.expectEqual(@as(usize, 1), pool.slab_count);
++        try testing.expectEqual(@as(usize, 512 << 20), pool.pinned_bytes);
++
++        // Two 256 MiB leases fit inside slab 0 without growing.
++        const l0 = try pool.acquireWith(gpa, 256 << 20, &mock, Mock.alloc);
++        const l1 = try pool.acquireWith(gpa, 256 << 20, &mock, Mock.alloc);
++        try testing.expectEqual(@as(?u8, 0), l0.slab);
++        try testing.expectEqual(@as(?u8, 0), l1.slab);
++        try testing.expectEqual(@as(usize, 1), pool.slab_count);
++
++        // Third 256 MiB lease triggers on-demand slab 1 (1 GiB).
++        const l2 = try pool.acquireWith(gpa, 256 << 20, &mock, Mock.alloc);
++        try testing.expectEqual(@as(?u8, 1), l2.slab);
++        try testing.expectEqual(@as(usize, 2), pool.slab_count);
++        try testing.expectEqual(@as(usize, (512 << 20) + (1 << 30)), pool.pinned_bytes);
++        try testing.expectEqualSlices(usize, &.{ 512 << 20, 1 << 30 }, mock.tried[0..mock.tried_len]);
++    }
++
++    // 100 MiB budget with 64 MiB ceiling: backs off cleanly to 64 MiB floor.
++    {
++        var mock: Mock = .{ .fail_above = 64 << 20 };
++        var pool: HostPool = .{};
++        defer {
++            for (&pool.slabs) |*slot| if (slot.*) |*s| s.free_spans.deinit(gpa);
++        }
++        pool.prewarmWith(gpa, 100 << 20, &mock, Mock.alloc);
++        try testing.expectEqualSlices(usize, &.{ 100 << 20, 64 << 20 }, mock.tried[0..mock.tried_len]);
++        try testing.expectEqual(@as(usize, 1), pool.slab_count);
++    }
++}
++
++test "muse_glimmer hip snap: HostPool never drops spans past 256 fragments and fully coalesces" {
++    const gpa = testing.allocator;
++    const count = 600;
++    const backing = try gpa.alignedAlloc(u8, .fromByteUnits(4096), count * 4096);
++    defer gpa.free(backing);
++
++    var pool: HostPool = .{};
++    defer {
++        for (&pool.slabs) |*slot| if (slot.*) |*s| s.free_spans.deinit(gpa);
++    }
++    try testing.expect(pool.attachSlabLocked(gpa, .{ .r = undefined, .bytes = backing }));
++
++    var saved: [count]Saved = undefined;
++    for (0..count) |i| {
++        const lease = try pool.acquire(gpa, undefined, 4096);
++        try testing.expectEqual(@as(?u8, 0), lease.slab);
++        try testing.expect(lease.off != null);
++        saved[i] = .{ .at = @intCast(i + 1), .len = 4096, .buf = lease.buf, .arena_slab = lease.slab, .arena_off = lease.off, .arena_cap = lease.cap };
++    }
++    const s0 = &pool.slabs[0].?;
++    try testing.expectEqual(@as(usize, 0), s0.free_spans.items.len);
++    try testing.expectEqual(@as(usize, count), s0.leased);
++
++    // Free every even block -> 300 disjoint free spans (> old 256 cap).
++    var i: usize = 0;
++    while (i < count) : (i += 2) pool.release(&saved[i]);
++    try testing.expectEqual(@as(usize, count / 2), s0.free_spans.items.len);
++
++    // Free every odd block -> all 600 coalesce back into one full span with zero bytes leaked.
++    i = 1;
++    while (i < count) : (i += 2) pool.release(&saved[i]);
++    try testing.expectEqual(@as(usize, 1), s0.free_spans.items.len);
++    try testing.expectEqual(@as(usize, 0), s0.free_spans.items[0].off);
++    try testing.expectEqual(backing.len, s0.free_spans.items[0].len);
++    try testing.expectEqual(@as(usize, 0), s0.leased);
++}
++
++test "muse_glimmer hip snap: AsyncState keeps host_pending set after GPU stream wait" {
++    var st: AsyncState = .{};
++    try testing.expect(!st.needStreamWait());
++    try testing.expect(!st.needHostSync());
++
++    st.markInflight();
++    try testing.expect(st.needStreamWait());
++    try testing.expect(st.needHostSync());
++
++    // hipStreamWaitEvent orders compute_stream on GPU, not host completion.
++    st.clearStreamWait();
++    try testing.expect(!st.needStreamWait());
++    try testing.expect(st.needHostSync());
++
++    // hipEventSynchronize completes on host, clearing both.
++    st.clearAll();
++    try testing.expect(!st.needStreamWait());
++    try testing.expect(!st.needHostSync());
++}
+-- 
+2.56.1
+
