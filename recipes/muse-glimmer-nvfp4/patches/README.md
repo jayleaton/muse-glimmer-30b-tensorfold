@@ -1,6 +1,6 @@
 # Unified TensorFold Patch Series (`release-v3` + Cold-Start & Consistency)
 
-This directory holds the 162 linear `git format-patch` patches exported on top of the
+This directory holds the 163 linear `git format-patch` patches exported on top of the
 `muse-glimmer/cold-start-consistency` TensorFold branch (`4417d63e1fd712b5412322a6defa20506d867d23`,
 built cleanly on top of `muse-glimmer/release-v3` `059f31416041dbd3345baa8ebc8daa8bdd32d9f2`).
 Both `[engine.cuda]` (`gb10x1`, `sm_121`) and `[engine.hip]` (`r9700x1`, `gfx1201`) apply
@@ -8,8 +8,8 @@ this single series onto the same pinned upstream base.
 
 - **Upstream repository:** `https://github.com/ashhart/TensorFold.git`
 - **Pinned base commit:** `c7c270d1652f30851310bdcef40ce1abda8afd3b`
-- **Patch count:** `162` (`0001`–`0162`)
-- **Verified tree SHA:** `c36a4eab611cdaa0c53b53aebe3221ede42aaa84`
+- **Patch count:** `163` (`0001`–`0162`, `0163`)
+- **Verified tree SHA:** `98d7b06d654fd628c0e88abb77eb67940b4738a0`
 
 ## Highlights
 
@@ -42,5 +42,5 @@ git clone --filter=blob:none https://github.com/ashhart/TensorFold.git tf-check
 git -C tf-check checkout --detach c7c270d1652f30851310bdcef40ce1abda8afd3b
 git -C tf-check am --whitespace=nowarn /path/to/recipes/muse-glimmer-nvfp4/patches/*.patch
 git -C tf-check rev-parse HEAD^{tree}
-# Expected: c36a4eab611cdaa0c53b53aebe3221ede42aaa84
+# Expected: 98d7b06d654fd628c0e88abb77eb67940b4738a0
 ```
