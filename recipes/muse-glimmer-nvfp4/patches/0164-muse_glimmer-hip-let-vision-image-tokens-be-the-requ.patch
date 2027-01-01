@@ -1,0 +1,78 @@
+From 61b1ba83417ab40c020b2a47080ed7c9c743b235 Mon Sep 17 00:00:00 2001
+From: picmax <452603+picmax@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:52:22 -0800
+Subject: [PATCH 164/164] muse_glimmer/hip: let --vision-image-tokens be the
+ request-wide budget
+
+Offer.init clamped the request's visual-token budget to the per-image
+max (tower.c.max_image_tokens, 4096), so on Muse-Glimmer any
+--vision-image-tokens above 4096 was ignored for token accounting: the
+server splits that budget across the request's images (budget =
+image_tokens / n_images) and each image got 4096/n tokens, while a
+larger --vision-image-tokens only reserved staging VRAM and shrank the
+KV pool.
+
+Keep the per-image cap where it belongs (media.prepareRgbImage already
+caps each image at c.max_image_tokens); let the request budget be the
+server's value. With --vision-max-images 16 --vision-image-tokens 65536
+each image now gets up to 4096 tokens independent of the image count.
+The CUDA vision offer keeps its current clamp.
+
+Host test (test-muse-glimmer-vision-hip-host): Offer.init with
+image_tokens=65536, max_images=16 keeps 65536, and a 4096px image still
+resizes to max_image_tokens (4096) rather than the whole budget.
+
+Measured on R9700 (Muse-Glimmer 1.5 NVFP4, HIP gfx1201):
+- 16 x 512px: 326 tokens/image (was 258 with the clamp)
+- 16 x 1024px: 1298 tokens/image (20,932 prompt tokens)
+- 4 x 2048px: 4096 tokens/image (the model cap; 16,556 prompt tokens)
+- KV pool at 65536 tokens: 10,082 pages / 645,248 positions / 4.12 GiB,
+  context 460,800 still declared (image staging 1.74 GB)
+- single-image results unchanged: 512px 326, 1024px 1298, 2048px 4096
+---
+ zig/src/families/muse_glimmer/hip_vision.zig | 22 +++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/zig/src/families/muse_glimmer/hip_vision.zig b/zig/src/families/muse_glimmer/hip_vision.zig
+index ea6be93c1..20d0dec08 100644
+--- a/zig/src/families/muse_glimmer/hip_vision.zig
++++ b/zig/src/families/muse_glimmer/hip_vision.zig
+@@ -626,7 +626,9 @@ pub const Offer = struct {
+             .io = io,
+             .marks = .{ .open = image_open, .image = image, .close = image_close },
+             .mark_ids = .{ image_open, image, image_close },
+-            .limits = .{ .image_tokens = @min(limits.image_tokens, tower.c.max_image_tokens), .max_images = limits.max_images },
++            // request-wide visual-token budget is the server's (--vision-image-tokens); media.prepareImage
++            // still caps each single image at tower.c.max_image_tokens below
++            .limits = .{ .image_tokens = limits.image_tokens, .max_images = limits.max_images },
+         };
+     }
+ 
+@@ -668,6 +670,24 @@ test "Linear.bytes: MXFP8 one byte and a scale per 32, NVFP4 half a byte and a s
+     try std.testing.expectEqual(@as(usize, 8960 * 768 + 8960 * 96), Linear.bytes(.nvfp4, 8960, 1536));
+ }
+ 
++test "Offer: --vision-image-tokens is the request budget, a single image still caps at max_image_tokens" {
++    var t: Tower = undefined;
++    t.c = .{};
++    const o = Offer.init(&t, undefined, .{ .image_tokens = 65536, .max_images = 16 });
++    try std.testing.expectEqual(@as(u32, 65536), o.limits.image_tokens);
++    try std.testing.expectEqual(@as(u32, 16), o.limits.max_images);
++    // a single image's share is the whole request budget; media.prepareRgbImage caps each image at max_image_tokens
++    const one_image_budget: u32 = o.limits.image_tokens;
++    const factor = t.c.patch_size * t.c.merge_size;
++    const capped = try media.aspectRatioPreservingSize(4096, 4096, factor, @min(one_image_budget, t.c.max_image_tokens));
++    const capped_tokens = (capped.h / t.c.patch_size / t.c.merge_size) * (capped.w / t.c.patch_size / t.c.merge_size);
++    try std.testing.expectEqual(@as(u32, 4096), capped_tokens);
++    // the request budget alone would let the image grow past the model's per-image cap
++    const uncapped = try media.aspectRatioPreservingSize(4096, 4096, factor, one_image_budget);
++    const uncapped_tokens = (uncapped.h / t.c.patch_size / t.c.merge_size) * (uncapped.w / t.c.patch_size / t.c.merge_size);
++    try std.testing.expect(uncapped_tokens > 4096);
++}
++
+ test {
+     _ = &Offer.prepare;
+     _ = &spliceRows;
+-- 
+2.53.0
+

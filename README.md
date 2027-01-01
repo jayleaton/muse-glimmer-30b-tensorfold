@@ -17,7 +17,11 @@ one-command launcher across both NVIDIA CUDA and AMD ROCm/HIP:
 
 - **450K (`460,800`-token) context window** (`--context 460800 --parallel 16`) with **8-bit WHT-128 global NoPE KV cache** (`fp8_wht` default on CUDA `sm_89+`; `i8_wht` shared page pool on HIP `gfx1201`)
 - **100% bit-exact DFlash-2 speculative decoding** (`drafted == plain`, `x16 == solo`, and `bench_concurrent --alone --serial` verified on both GPUs)
-- **Native vision tower** (`--vision`, up to 4,096 visual tokens per image)
+- **Native vision tower** (`--vision`, up to 4,096 visual tokens per image; on HIP `--vision-max-images` accepts 1–64 and
+  `--vision-image-tokens` is the request-wide budget split across the request's images, so set it to 4096 × the image
+  cap for full per-image detail). At a large HIP budget (e.g. `--vision-image-tokens 65536` with 16 images) the tower's
+  lazily allocated scratch (~1.26 GiB) and each in-flight vision prompt's image rows (~0.81 GiB) are not counted in the
+  startup KV-pool sizing: concurrent high-budget vision prompts can exhaust VRAM, with the request failing cleanly.
 - **NVMe prompt-cache offload & cold-restart restore** (`9.49x` engine TTFT speedup at `106K` on Spark; `6.44x` at `7.6K` and `11.1x` at `20K` on R9700)
 - **Structured output & tool calling** (`response_format` JSON schema + required/named tool calls via `xgrammar v0.2.8` / `libtfgrammar.so`) and **thinking-off recipient replies** (`chat_template_kwargs`)
 
@@ -40,7 +44,7 @@ cd muse-glimmer-30b-tensorfold
 
 `./run.sh start` auto-detects NVIDIA CUDA (`spark`) or AMD ROCm/HIP (`r9700`), downloads and SHA-256-verifies both
 Hugging Face repositories into `$HOME/models`, clones and patches TensorFold to the verified engine tree
-(`c36a4eab611c`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
+(`2c1a51375fa6`) in `$HOME/src/tensorfold-muse-glimmer`, compiles `tensorfold-native` + `libtfgrammar.so`, starts the
 OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health` / `/v1/models` is ready.
 
 > **Prerequisites (Linux):** Zig `0.17.0` (`./setup.sh` prints the exact install snippet if missing), CUDA Toolkit
@@ -61,7 +65,7 @@ OpenAI-compatible server on `http://127.0.0.1:8080/v1`, and waits until `/health
 
 # Or run the individual stages manually
 ./fetch.sh "$HOME/models"                           # download & SHA-256 verify weights + DFlash-2 assistant
-./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 162 patches, build engine + xgrammar
+./setup.sh --target auto "$HOME/src/tensorfold-muse-glimmer"  # clone, apply 164 patches, build engine + xgrammar
 ```
 
 Set `XGRAMMAR=none` when running `./setup.sh` or `./run.sh start` if you want to skip building `libtfgrammar.so`.
@@ -114,9 +118,9 @@ layers with window 2,048 + 13 global NoPE layers; 32 Q heads, 2 KV heads, head d
 decode weight read per token).
 
 Both targets build from the exact same pinned TensorFold engine tree: upstream base
-`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 162 linear patches in
+`c7c270d1652f30851310bdcef40ce1abda8afd3b` + 164 linear patches in
 [`recipes/muse-glimmer-nvfp4/patches/`](recipes/muse-glimmer-nvfp4/patches/README.md) -> verified tree
-`c36a4eab611cdaa0c53b53aebe3221ede42aaa84` (`release-v3` `059f314160` + cold-start & HIP calibration consistency `0160`–`0161` + split-round HIP `xsc` stride fix `0162`).
+`2c1a51375fa695aba51da934eb7c227bcb5db029` (`release-v3` `059f314160` + cold-start & HIP calibration consistency `0160`–`0161` + split-round HIP `xsc` stride fix `0162` + HIP vision limits `0163`–`0164`).
 
 | Subsystem | 1x DGX Spark (`gb10x1`, CUDA `sm_121`) | 1x Radeon AI PRO R9700 (`r9700x1`, HIP `gfx1201`) |
 | --- | --- | --- |
@@ -234,7 +238,7 @@ recipe soak --recipe recipes/muse-glimmer-nvfp4 --hardware gb10x1 default engine
 | --- | --- |
 | `run.sh`, `fetch.sh`, `setup.sh` | Self-contained one-command lifecycle CLI, SHA-256 weight fetcher, and CUDA/HIP patch+build script |
 | `recipes/muse-glimmer-nvfp4/recipe.toml` | Unified schema-2 recipe manifest (`gb10x1` CUDA + `r9700x1` HIP) |
-| `recipes/muse-glimmer-nvfp4/patches/` | 162 linear TensorFold patches (`c7c270d165` -> tree `c36a4eab611c`) |
+| `recipes/muse-glimmer-nvfp4/patches/` | 164 linear TensorFold patches (`c7c270d165` -> tree `2c1a51375fa6`) |
 | `recipes/muse-glimmer-nvfp4/gates/` | Conformance profile, deterministic token hashes, and vision test fixture |
 | `recipes/muse-glimmer-nvfp4/config/weights.sha256` | Verified SHA-256 manifest for `meta-models/Muse-Glimmer-1.5-30B-NVFP4` |
 | `recipes/muse-glimmer-nvfp4/bench/` | Coding-workflow acceptance harness (Gates A–D) |

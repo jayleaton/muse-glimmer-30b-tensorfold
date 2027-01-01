@@ -1,6 +1,6 @@
-# Unified TensorFold Patch Series (`release-v3` + Cold-Start & Consistency)
+# Unified TensorFold Patch Series (`release-v3` + Cold-Start, Consistency & HIP Vision Limits)
 
-This directory holds the 162 linear `git format-patch` patches exported on top of the
+This directory holds the 164 linear `git format-patch` patches exported on top of the
 `muse-glimmer/cold-start-consistency` TensorFold branch (`4417d63e1fd712b5412322a6defa20506d867d23`,
 built cleanly on top of `muse-glimmer/release-v3` `059f31416041dbd3345baa8ebc8daa8bdd32d9f2`).
 Both `[engine.cuda]` (`gb10x1`, `sm_121`) and `[engine.hip]` (`r9700x1`, `gfx1201`) apply
@@ -8,11 +8,14 @@ this single series onto the same pinned upstream base.
 
 - **Upstream repository:** `https://github.com/ashhart/TensorFold.git`
 - **Pinned base commit:** `c7c270d1652f30851310bdcef40ce1abda8afd3b`
-- **Patch count:** `162` (`0001`–`0162`)
-- **Verified tree SHA:** `c36a4eab611cdaa0c53b53aebe3221ede42aaa84`
+- **Patch count:** `164` (`0001`–`0164`)
+- **Verified tree SHA:** `2c1a51375fa695aba51da934eb7c227bcb5db029`
 
 ## Highlights
 
+0. **HIP Vision Limits (`0163`–`0164`):**
+   - `0163`: Raises the HIP family's compile-time `max_images` bound in `zig/src/families/muse_glimmer/hip/lanes.zig` from 8 to 64 (the server CLI's ceiling), derives the `explainVision(error.TooManyImages)` message from `max_images`, and adds a host test (`test-muse-glimmer-hip-host`). Verified on R9700: 5/16/32/64-image requests return 200; 17 against a 16 limit returns the documented 400.
+   - `0164`: Drops the `Offer.init` clamp of the request-wide visual-token budget to `tower.c.max_image_tokens` in `hip_vision.zig` (the per-image cap remains in `media.prepareRgbImage`), so `--vision-image-tokens 65536` with 16 images gives every image up to 4096 tokens; adds a host test (`test-muse-glimmer-vision-hip-host`). Measured: 16×512px 326 tok/img (was 258), 16×1024px 1298 tok/img, 4×2048px 4096 tok/img; KV pool 10,082 pages / 645,248 positions / 4.12 GiB, context 460,800 declared. Note: the tower's lazy scratch (~1.26 GiB) and concurrent `Lane.vis` rows (~0.81 GiB each) are outside the startup sizing; high-budget concurrent vision can exhaust VRAM (clean request failure).
 1. **HIP Split-Round `xsc` Stride Fix (`0162`):**
    - `0162`: Adds an explicit `xsc_ld` leading dimension (with bounds guards across `mergeQ8For`, `decodeQ8`/`verifyQ8`, and `decodeQ8Qk`/`verifyQ8Qk`) to `MergeQ8Args` and `DecodeQ8Args` so `merge256_q8`, `store_q8_1chunk`, `decode_4c_q8`, `decode_pc5_q8_qk`, and `decode_4c_q8_qk` write `o_proj`'s transposed `[16][xsc_ld]` FP8 activation scales with the full-round row stride (`n_rows`) during split rounds (`e.round.split = true`, `rows * max_chunks > 32,768`) instead of the part row count (`p.r1 - p.r0`), fixes `engine.zig`'s split-part `d.xsc` offset to `+ p.r0 * 4`, and adds split-round contract regression tests for `mergeQ8For`, `decodeQ8`, and `verifyQ8`. Restores 100% bit-exact `draft=true == draft=false` output past 32K context on R9700 (`0 B` spills across all Q8 kernels).
 2. **Cold-Start Speedup & 210W/300W Calibration Consistency (`0160`–`0161`):**
@@ -42,5 +45,5 @@ git clone --filter=blob:none https://github.com/ashhart/TensorFold.git tf-check
 git -C tf-check checkout --detach c7c270d1652f30851310bdcef40ce1abda8afd3b
 git -C tf-check am --whitespace=nowarn /path/to/recipes/muse-glimmer-nvfp4/patches/*.patch
 git -C tf-check rev-parse HEAD^{tree}
-# Expected: c36a4eab611cdaa0c53b53aebe3221ede42aaa84
+# Expected: 2c1a51375fa695aba51da934eb7c227bcb5db029
 ```
