@@ -1,4 +1,4 @@
-From c51f24fb1c025c2cc5e0ae3c3a746804c3d22a04 Mon Sep 17 00:00:00 2001
+From 7aecc8c6225824ae57b5d9deb24af7e9d79f2085 Mon Sep 17 00:00:00 2001
 From: Ruud Seydel <468526+ruuts@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:37:18 +0100
 Subject: [PATCH] muse_glimmer hip: T=64 best-first draft tree, 1-launch KV
@@ -36,15 +36,15 @@ Add bit-exact T=64 best-first draft tree verification, 1-launch GPU KV compactio
  zig/src/hip_serve/backend.zig                 |  20 +-
  zig/src/hip_serve/costs.zig                   |  29 +-
  zig/src/hip_serve/draft/absorb.zig            |   8 +-
- zig/src/hip_serve/draft/context.zig           |   5 +-
- zig/src/hip_serve/draft/draft.zig             |  20 +-
+ zig/src/hip_serve/draft/context.zig           |   6 +-
+ zig/src/hip_serve/draft/draft.zig             |  22 +-
  zig/src/hip_serve/draft/frame.zig             |  40 +--
- zig/src/hip_serve/draft/select_pool.zig       |  22 +-
+ zig/src/hip_serve/draft/select_pool.zig       |  64 +++-
  zig/tests/hip/contract_mg_attn.zig            |  88 ++++-
  zig/tests/hip/contract_mg_attn_ref.zig        | 266 ++++++++++++++-
  zig/tests/hip/contract_muse_glimmer.zig       |  12 +
  .../hip/contract_muse_glimmer_compact.zig     | 259 +++++++++++++++
- 33 files changed, 2024 insertions(+), 400 deletions(-)
+ 33 files changed, 2063 insertions(+), 406 deletions(-)
  create mode 100644 zig/tests/hip/contract_muse_glimmer_compact.zig
 
 diff --git a/zig/kernels/hip/muse_glimmer/attention.hpp b/zig/kernels/hip/muse_glimmer/attention.hpp
@@ -3009,7 +3009,7 @@ index d1726de12..5f2ab9be5 100644
      var done: usize = 0;
      while (done < total) {
 diff --git a/zig/src/hip_serve/draft/context.zig b/zig/src/hip_serve/draft/context.zig
-index d28b11a9c..ea7906606 100644
+index d28b11a9c..4024e4c7a 100644
 --- a/zig/src/hip_serve/draft/context.zig
 +++ b/zig/src/hip_serve/draft/context.zig
 @@ -6,8 +6,8 @@ const shortlist = @import("shortlist.zig");
@@ -3023,16 +3023,17 @@ index d28b11a9c..ea7906606 100644
  
  /// A stream's context: its layers' key/value ring (device address) over [begin, end), and the chain or tree held.
  pub const Ctx = struct {
-@@ -21,6 +21,7 @@ pub const Ctx = struct {
+@@ -21,6 +21,8 @@ pub const Ctx = struct {
      parents: [most_held]i32 = undefined,
      own: [most_held]f64 = undefined,
      grown: usize = 0,
 +    shared_tree: bool = false,
++    holds_done: u32 = 0,
      widen: shortlist.WidenTracker = .{},
  
      /// The context emptied, its ring kept.
 diff --git a/zig/src/hip_serve/draft/draft.zig b/zig/src/hip_serve/draft/draft.zig
-index 446a643ad..cb2094ac8 100644
+index 446a643ad..5d5c781b8 100644
 --- a/zig/src/hip_serve/draft/draft.zig
 +++ b/zig/src/hip_serve/draft/draft.zig
 @@ -103,9 +103,10 @@ pub const Draft = struct {
@@ -3059,6 +3060,15 @@ index 446a643ad..cb2094ac8 100644
      }
  
      /// The drafter of `dir` on target `src`, whose taps must already be the drafter's; frames of `streams` at most.
+@@ -447,7 +450,7 @@ pub const Draft = struct {
+         d.queued = true;
+         const narrow = d.isNarrow(contexts);
+         if (narrow) d.times.narrow_frames += 1 else d.times.wide_frames += 1;
+-        const chain_gpu = select_pool.canGpuChain(d.tree_nodes, d.t.act, d.w.predecessor_dev, d.w.successor_dev, c.topk, c.rank, items);
++        const chain_gpu = select_pool.canGpuChain(d.tree_nodes, d.t.act, d.w.predecessor_dev, d.w.successor_dev, c.topk, c.rank, items, contexts);
+         const out = try frame.dispatch(&d.graphs, d.t.graphs, &d.queued, .{
+             .stream = d.t.stream,
+             .arena = &d.arena,
 @@ -538,8 +541,9 @@ pub const Draft = struct {
              .window_costs = costs,
              .lane_costs = costs,
@@ -3155,10 +3165,10 @@ index 8094a1677..8668fce67 100644
      const th = try o.project(taps, net.w.fc, n, false);
      const thn = try take(o, net.act, n * c.hidden);
 diff --git a/zig/src/hip_serve/draft/select_pool.zig b/zig/src/hip_serve/draft/select_pool.zig
-index ed2929305..54de15eeb 100644
+index ed2929305..7a87f7d6a 100644
 --- a/zig/src/hip_serve/draft/select_pool.zig
 +++ b/zig/src/hip_serve/draft/select_pool.zig
-@@ -10,6 +10,14 @@ const util = @import("util.zig");
+@@ -10,11 +10,24 @@ const util = @import("util.zig");
  const dr = lanes.drafter;
  const Ctx = context.Ctx;
  
@@ -3171,9 +3181,32 @@ index ed2929305..54de15eeb 100644
 +}
 +
  /// Whether this frame's greedy chain selection can run on device inside the drafter graph.
- pub fn canGpuChain(tree_nodes: usize, act: hip.ops.Kind, pred_dev: u64, succ_dev: u64, topk: usize, rank: usize, items: []const dr.Hold) bool {
-     if (tree_nodes > 0 or act != .bf16 or pred_dev == 0 or succ_dev == 0 or topk == 0 or topk > 20 or rank == 0) return false;
-@@ -52,9 +60,16 @@ pub const Job = struct {
+-pub fn canGpuChain(tree_nodes: usize, act: hip.ops.Kind, pred_dev: u64, succ_dev: u64, topk: usize, rank: usize, items: []const dr.Hold) bool {
+-    if (tree_nodes > 0 or act != .bf16 or pred_dev == 0 or succ_dev == 0 or topk == 0 or topk > 20 or rank == 0) return false;
++/// When `tree_nodes > 0`, still use the GPU linear chain fast path for:
++/// - shared greedy rounds (`items.len > 1`): avoids shallow-budget tree breadth waste, host top-k D2H, and KV compaction on x16 greedy;
++/// - lone stream's first hold (`holds_done == 0`): keeps Round #1 on 1 verify group + fused QK so short-prompt TTFT matches linear mode.
++pub fn canGpuChain(tree_nodes: usize, act: hip.ops.Kind, pred_dev: u64, succ_dev: u64, topk: usize, rank: usize, items: []const dr.Hold, contexts: []const *Ctx) bool {
++    if (act != .bf16 or pred_dev == 0 or succ_dev == 0 or topk == 0 or topk > 20 or rank == 0) return false;
+     for (items) |it| if (it.sampling != null) return false;
+-    return true;
++    if (tree_nodes == 0) return true;
++    if (items.len > 1) return true;
++    return items.len == 1 and contexts.len == 1 and contexts[0].holds_done == 0;
+ }
+ 
+ /// Applies GPU-selected greedy chains from the packed `ChainOutLayout` download into each stream's context.
+@@ -26,6 +39,9 @@ pub fn applyGpuChain(bytes: []const u8, items: []const dr.Hold, contexts: []cons
+     for (items, contexts, 0..) |it, ctx, i| {
+         const held_n = @min(it.depth, per);
+         if (held_n > 0 and status[i] != 0) return error.ProposalNonfinite;
++        ctx.grown = 0;
++        ctx.shared_tree = false;
++        ctx.holds_done +|= 1;
+         ctx.held_n = held_n;
+         @memcpy(ctx.held[0..held_n], ids[i * per ..][0..held_n]);
+         @memcpy(ctx.probs[0..held_n], probs[i * per ..][0..held_n]);
+@@ -52,10 +68,18 @@ pub const Job = struct {
      pub fn runRange(j: Job, lo: usize, hi: usize) !void {
          if (lo >= hi) return;
          const per = j.per;
@@ -3186,18 +3219,23 @@ index ed2929305..54de15eeb 100644
          for (lo..hi) |i| {
              const it = j.items[i];
              const ctx = j.contexts[i];
-+            ctx.shared_tree = is_shared;
-             const rows_need: usize = if (j.tree_nodes > 0) (if (it.depth == 0) 0 else per) else @min(it.depth, per);
+-            const rows_need: usize = if (j.tree_nodes > 0) (if (it.depth == 0) 0 else per) else @min(it.depth, per);
++            const use_tree = j.tree_nodes > 0 and !(is_shared and it.sampling == null) and !(!is_shared and ctx.holds_done == 0 and it.sampling == null);
++            ctx.holds_done +|= 1;
++            const rows_need: usize = if (use_tree) (if (it.depth == 0) 0 else per) else @min(it.depth, per);
              if (rows_need > 0) {
                  const k_off = i * per * j.topk;
-@@ -74,9 +89,14 @@ pub const Job = struct {
+                 const r_off = i * per * j.rank;
+@@ -74,12 +98,20 @@ pub const Job = struct {
                  .successor = j.successor,
                  .sampling = it.sampling,
                  .position = it.position,
 +                .tree = tree_params,
              };
-             if (j.tree_nodes > 0) {
+-            if (j.tree_nodes > 0) {
 -                const limit = if (it.depth == 0) 0 else j.tree_nodes;
++            if (use_tree) {
++                ctx.shared_tree = is_shared;
 +                // On long lone contexts (>= 8K, e.g. post-restore 10K-20K), cap at 15 tree nodes (16 rows = 1 verify group
 +                // with fused QK) so Round #1 does not pay 4x KV scans + unfused QK before emitting TTFT.
 +                // On shared rounds, honor the planner's budgeted `it.depth` so x16 stays below the 128-row WMMA cliff.
@@ -3206,6 +3244,35 @@ index ed2929305..54de15eeb 100644
                  ctx.grown = if (limit > 0) try select.grow(context.most_held + 1, cand, it.pending, per, limit, &ctx.held, &ctx.parents, &ctx.own) else 0;
                  ctx.held_n = ctx.grown;
              } else {
++                ctx.grown = 0;
++                ctx.shared_tree = false;
+                 ctx.held_n = @min(it.depth, per);
+                 try select.chainProbs(cand, it.pending, ctx.held[0..ctx.held_n], ctx.probs[0..ctx.held_n]);
+                 ctx.greedy = it.sampling == null;
+@@ -184,3 +216,23 @@ pub const Pool = struct {
+         }
+     }
+ };
++
++test "canGpuChain uses GPU linear chain on shared greedy and lone first-hold greedy, trees otherwise" {
++    const t = std.testing;
++    var c0: Ctx = .{ .ring = 0 };
++    var c1: Ctx = .{ .ring = 0 };
++    const greedy_hold: dr.Hold = .{ .stream = undefined, .pending = 1, .depth = 15, .position = 64, .sampling = null };
++    const sampled_hold: dr.Hold = .{ .stream = undefined, .pending = 1, .depth = 15, .position = 64, .sampling = .{ .temperature = 0.7, .seed = 1 } };
++
++    // Lone greedy Round #1 (holds_done == 0) uses GPU linear chain to keep TTFT on 1 verify group + fused QK.
++    try t.expect(canGpuChain(63, .bf16, 1, 1, 20, 64, &.{greedy_hold}, &.{&c0}));
++    // Lone greedy Rounds 2+ (holds_done > 0) run full T=64 best-first tree.
++    c0.holds_done = 1;
++    try t.expect(!canGpuChain(63, .bf16, 1, 1, 20, 64, &.{greedy_hold}, &.{&c0}));
++    // Shared greedy rounds (x2..x16) use GPU linear chain to avoid shallow tree breadth overhead.
++    try t.expect(canGpuChain(63, .bf16, 1, 1, 20, 64, &.{ greedy_hold, greedy_hold }, &.{ &c0, &c1 }));
++    // Shared sampled rounds keep best-first trees.
++    try t.expect(!canGpuChain(63, .bf16, 1, 1, 20, 64, &.{ sampled_hold, sampled_hold }, &.{ &c0, &c1 }));
++    // Linear mode (tree_nodes == 0) uses GPU chain for all greedy frames.
++    try t.expect(canGpuChain(0, .bf16, 1, 1, 20, 64, &.{greedy_hold}, &.{&c0}));
++}
 diff --git a/zig/tests/hip/contract_mg_attn.zig b/zig/tests/hip/contract_mg_attn.zig
 index 558124543..3ca8c6aea 100644
 --- a/zig/tests/hip/contract_mg_attn.zig

@@ -12,7 +12,7 @@ from tensorfold_testkit.gates import hashes
 
 RECIPE_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_BASE_REV = "c7c270d1652f30851310bdcef40ce1abda8afd3b"
-EXPECTED_TREE = "d0e75330835b226062a2e6d9c661ca3420e60e57"
+EXPECTED_TREE = "9b3c00e4665cde330929432ebaf141e183eadd86"
 EXPECTED_PATCH_COUNT = 163
 
 
